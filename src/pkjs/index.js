@@ -7,9 +7,12 @@ var DATA = require('./stops');
 var NEXTRIP_URL = 'https://svc.metrotransit.org/nextrip/';
 var MAX_ITEMS = 16;            // watch shows at most this many rows
 var MAX_STOPS = 12;            // nearby / route-stop lists
-var MAX_RADIUS_MI = 10.0;
+var RADIUS_CHOICES_MI = [1, 2, 5, 10];  // offered on the settings page
+var DEFAULT_RADIUS_MI = 10;
 var PAYLOAD_BUDGET = 1800;     // bytes; watch inbox is 2048
 var FAVORITES_KEY = 'favorites';
+var SETTINGS_KEY = 'settings';
+var APP_VERSION = '0.1.0';
 
 // Must match src/c/main.c
 var REQ_NEARBY = 1;
@@ -123,11 +126,39 @@ function distanceAndBearing(lat1, lon1, lat2, lon2) {
   };
 }
 
-// Stops within MAX_RADIUS_MI, nearest first; optionally only those served by routeId.
+// --- Settings (from the settings page) ---------------------------------------
+
+function loadSettings() {
+  var settings = { radius: DEFAULT_RADIUS_MI };
+  try {
+    var saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (saved && RADIUS_CHOICES_MI.indexOf(saved.radius) >= 0) {
+      settings.radius = saved.radius;
+    }
+  } catch (e) { /* defaults */ }
+  return settings;
+}
+
+function saveSettings(input) {
+  var settings = loadSettings();
+  var radius = Number(input && input.radius);
+  if (RADIUS_CHOICES_MI.indexOf(radius) >= 0) {
+    settings.radius = radius;
+  }
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  return settings;
+}
+
+function radiusMiles() {
+  return loadSettings().radius;
+}
+
+// Stops within the search radius, nearest first; optionally only those served by routeId.
 function nearbyStops(lat, lon, routeId, limit) {
   loadData();
-  var maxDLat = MAX_RADIUS_MI / 69.05;
-  var maxDLon = MAX_RADIUS_MI / (69.17 * Math.cos(lat * Math.PI / 180));
+  var radius = radiusMiles();
+  var maxDLat = radius / 69.05;
+  var maxDLon = radius / (69.17 * Math.cos(lat * Math.PI / 180));
   var found = [];
   for (var i = 0; i < stops.length; i++) {
     var s = stops[i];
@@ -138,7 +169,7 @@ function nearbyStops(lat, lon, routeId, limit) {
       continue;
     }
     var d = distanceAndBearing(lat, lon, s.lat, s.lon);
-    if (d.miles <= MAX_RADIUS_MI) {
+    if (d.miles <= radius) {
       found.push({ stop: s, miles: d.miles, dir: d.dir });
     }
   }
@@ -241,7 +272,7 @@ function handleNearby(seq) {
     }
     var near = nearbyStops(here.lat, here.lon);
     if (near.length === 0) {
-      sendError(seq, 'No stops within ' + MAX_RADIUS_MI + ' miles');
+      sendError(seq, 'No stops within ' + radiusMiles() + ' mi');
       return;
     }
     sendItems(seq, near.map(function (n) { return stopRecord(n.stop, here); }));
@@ -293,7 +324,7 @@ function handleRouteStops(seq, routeId) {
     }
     var near = nearbyStops(here.lat, here.lon, routeId);
     if (near.length === 0) {
-      sendError(seq, 'No ' + routeById[routeId].label + ' stops within ' + MAX_RADIUS_MI + ' miles');
+      sendError(seq, 'No ' + routeById[routeId].label + ' stops within ' + radiusMiles() + ' mi');
       return;
     }
     sendItems(seq, near.map(function (n) {
@@ -347,7 +378,7 @@ function handleDepartures(seq, stopId, routeId) {
 }
 
 Pebble.addEventListener('ready', function () {
-  console.log('Metro Stops JS ready');
+  console.log('MN Metro Bus JS ready');
   // Lets the watch retry a request it sent before this script was running.
   send({ Type: TYPE_READY });
 });
@@ -366,8 +397,14 @@ Pebble.addEventListener('appmessage', function (e) {
 
 // --- Settings page (config/index.html) --------------------------------------
 
+// A route as the settings page draws its badge.
+function routeChip(id) {
+  var r = routeById[id];
+  return r ? { short: r.short, color: r.color, textColor: r.textColor } : { short: id, color: '', textColor: '' };
+}
+
 function stopInfo(s, here) {
-  var info = { id: s.id, name: s.name, routes: routeShortList(s) };
+  var info = { id: s.id, name: s.name, routes: s.routes.map(routeChip) };
   if (here) {
     info.distance = formatMiles(distanceAndBearing(here.lat, here.lon, s.lat, s.lon).miles);
   }
@@ -415,6 +452,10 @@ Pebble.addEventListener('configmessage', function (e) {
       var favs = loadFavorites();
       e.respond({
         favorites: favs,
+        settings: loadSettings(),
+        radiusChoices: RADIUS_CHOICES_MI,
+        version: APP_VERSION,
+        feed: DATA.feed || {},
         routes: routes,
         favoriteStops: favs.stops.filter(function (id) { return stopById[id]; })
           .map(function (id) { return stopInfo(stopById[id]); })
@@ -438,6 +479,9 @@ Pebble.addEventListener('configmessage', function (e) {
       break;
     case 'save':
       e.respond({ favorites: saveFavorites(msg.favorites || {}) });
+      break;
+    case 'saveSettings':
+      e.respond({ settings: saveSettings(msg.settings) });
       break;
     default:
       e.respond({ error: 'unknown command' });

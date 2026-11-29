@@ -2,94 +2,238 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Metro Stops Settings</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MN Metro Bus Settings</title>
 <style>
   :root {
-    --bg: #f4f5f7; --card: #fff; --text: #16181d; --muted: #646b78; --line: #e1e4ea;
-    --accent: #0053a0; --accent-text: #fff; --danger: #b3261e;
+    --bg: #f2f4f7; --card: #ffffff; --text: #111827; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #0055aa; --accent-soft: #e6effa; --accent-text: #ffffff;
+    --header: #0a1f44; --header-text: #ffffff; --header-muted: #b8c4dc;
+    --danger: #c0262d; --chip-default: #5a5a5a;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #111317; --card: #1b1e24; --text: #eceef2; --muted: #9aa1ad; --line: #2c3038;
-      --accent: #4c9ae8; --accent-text: #08121e; --danger: #f2827a;
+      --bg: #0d1117; --card: #171c24; --text: #e8ebf0; --muted: #98a1b0; --line: #2a313c;
+      --accent: #5aa2ec; --accent-soft: #1a2a40; --accent-text: #06101d;
+      --header: #0a1730; --header-muted: #8d9ab3; --danger: #f2827a;
+      --shadow: none;
     }
   }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  [hidden] { display: none !important; }
+  svg { display: block; }
+
+  /* Header + tabs */
+  header { background: var(--header); color: var(--header-text); padding: calc(18px + env(safe-area-inset-top)) 16px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; max-width: 640px; margin: 0 auto; }
+  .brand .logo { width: 44px; height: 44px; border-radius: 11px; background: var(--accent); display: grid; place-items: center; flex: none; }
+  .brand h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  .brand p { margin: 0; color: var(--header-muted); font-size: 13px; }
+  nav { display: flex; gap: 4px; max-width: 640px; margin: 16px auto 0; }
+  nav button {
+    flex: 1; font: inherit; font-size: 14px; font-weight: 600; color: var(--header-muted); background: none;
+    border: 0; border-bottom: 3px solid transparent; padding: 10px 4px 9px; cursor: pointer;
   }
-  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
-  h1 { font-size: 22px; margin: 4px 0 16px; }
-  h2 { font-size: 17px; margin: 0; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
-  .head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px 10px; }
-  .count { color: var(--muted); font-size: 14px; }
+  nav button[aria-selected="true"] { color: var(--header-text); border-bottom-color: var(--accent); }
+  @media (prefers-color-scheme: dark) { nav button[aria-selected="true"] { border-bottom-color: #5aa2ec; } }
+
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 64px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); margin-bottom: 16px; overflow: hidden; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
+  .card-head h2 { font-size: 16px; margin: 0; }
+  .card-head .count { color: var(--muted); font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; padding: 0 16px 14px; margin: 0; }
+
+  /* Lists */
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); min-height: 56px; }
-  li .txt { flex: 1; min-width: 0; }
-  li .name { font-weight: 600; overflow-wrap: anywhere; }
-  li .meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  .empty { color: var(--muted); padding: 4px 16px 14px; font-size: 14px; }
-  .bar { display: flex; gap: 8px; padding: 0 16px 12px; }
-  input[type=search] {
-    flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  .row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; border-top: 1px solid var(--line); min-height: 60px; }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .name { font-weight: 600; overflow-wrap: anywhere; }
+  .row .meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .chip {
+    display: inline-block; min-width: 26px; padding: 1px 7px; border-radius: 6px; text-align: center;
+    font-size: 12px; font-weight: 700; line-height: 18px; background: var(--chip-default); color: #fff; white-space: nowrap;
   }
-  button {
-    font: inherit; font-size: 14px; font-weight: 600; border-radius: 8px; padding: 8px 12px;
-    border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap;
+  .chip.lg { min-width: 48px; font-size: 14px; line-height: 24px; padding: 1px 8px; border-radius: 7px; }
+
+  /* Controls */
+  .icon-btn {
+    width: 36px; height: 36px; display: grid; place-items: center; flex: none; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; padding: 0;
   }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-  button.icon { padding: 6px 10px; min-width: 38px; }
-  button.remove { color: var(--danger); }
-  button:disabled { opacity: .5; cursor: default; }
-  .sub { padding: 6px 16px 6px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; border-top: 1px solid var(--line); }
-  label.route { cursor: pointer; }
-  label.route input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
-  #routeList { max-height: 420px; overflow-y: auto; }
+  .icon-btn:disabled { opacity: .35; cursor: default; }
+  .icon-btn.remove { color: var(--danger); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 14px; font-weight: 600; flex: none;
+    border-radius: 999px; padding: 7px 14px; border: 0; background: var(--accent); color: var(--accent-text); cursor: pointer;
+  }
+  .pill.done { background: var(--accent-soft); color: var(--accent); cursor: default; }
+  .search { display: flex; gap: 8px; padding: 4px 16px 12px; }
+  .field { flex: 1; min-width: 0; position: relative; }
+  .field svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+  .field input {
+    width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px 9px 36px; -webkit-appearance: none; appearance: none;
+  }
+  .field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 600;
+    border-radius: 10px; padding: 0 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  .btn:disabled { opacity: .6; }
+
+  /* Route toggles */
+  .group { padding: 8px 16px 6px; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-top: 1px solid var(--line); }
+  label.row { cursor: pointer; }
+  .switch { position: relative; display: block; width: 44px; height: 26px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .switch > span { position: absolute; inset: 0; border-radius: 13px; background: var(--line); transition: background .15s; pointer-events: none; }
+  .switch > span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(18px); }
+  .chip.lg { flex: none; width: 70px; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #routeList { max-height: 60vh; overflow-y: auto; }
+
+  /* Settings */
+  .segmented { display: flex; margin: 4px 16px 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .segmented button { flex: 1; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 7px; padding: 7px 0; cursor: pointer; }
+  .segmented button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: var(--shadow); }
+  @media (prefers-color-scheme: dark) { .segmented button[aria-pressed="true"] { background: var(--line); } }
+  dl { margin: 0; padding: 0 16px 6px; }
+  dl div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  dl div:first-child { border-top: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; }
+  .tips { margin: 0; padding: 0 16px 14px 34px; font-size: 14px; }
+  .tips li { margin: 6px 0; }
+  .tips b { font-weight: 600; }
+
+  /* Empty + toast */
+  .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 22px 24px 24px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+  .empty svg { color: var(--line); }
+  .empty strong { color: var(--text); font-size: 15px; }
   #toast {
-    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
-    padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+    position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translate(-50%, 8px);
+    background: var(--text); color: var(--bg); padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
+    opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; display: flex; align-items: center; gap: 6px;
   }
-  #toast.show { opacity: 1; }
-  #notice { color: var(--muted); }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #notice { text-align: center; color: var(--muted); padding: 40px 16px; }
 </style>
 </head>
 <body>
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 25 25" fill="#fff">
+        <path d="M8 3.5h9a2.5 2.5 0 0 1 2.5 2.5v13.5h-14V6A2.5 2.5 0 0 1 8 3.5z"/>
+        <rect x="7" y="19" width="3" height="3"/><rect x="15" y="19" width="3" height="3"/>
+        <rect x="3.5" y="7.5" width="1.5" height="3.5"/><rect x="20" y="7.5" width="1.5" height="3.5"/>
+        <rect x="7.2" y="6.2" width="10.6" height="6" rx="1" fill="#0055aa"/>
+        <circle cx="8.8" cy="16" r="1.4" fill="#ffd400"/><circle cx="16.2" cy="16" r="1.4" fill="#ffd400"/>
+      </svg>
+    </div>
+    <div>
+      <h1>MN Metro Bus</h1>
+      <p>Favorites &amp; settings for your watch</p>
+    </div>
+  </div>
+  <nav role="tablist">
+    <button role="tab" aria-selected="true" data-tab="stops">Stops</button>
+    <button role="tab" aria-selected="false" data-tab="routes">Routes</button>
+    <button role="tab" aria-selected="false" data-tab="settings">Settings</button>
+  </nav>
+</header>
+
 <main>
-  <h1>Metro Stops</h1>
   <p id="notice">Connecting to the watch app&hellip;</p>
 
   <div id="app" hidden>
-    <section>
-      <div class="head"><h2>Favorite stops</h2><span class="count" id="stopCount"></span></div>
-      <ul id="favStops"></ul>
-      <div class="sub">Add a stop</div>
-      <div class="bar" style="padding-top:8px">
-        <input type="search" id="stopQuery" placeholder="Street name or stop #" autocomplete="off">
-        <button id="nearMe">Near me</button>
+    <!-- Stops -->
+    <section data-panel="stops">
+      <div class="card">
+        <div class="card-head"><h2>Favorite stops</h2><span class="count" id="stopCount"></span></div>
+        <p class="hint">Shown under <b>Fav Stops</b> on your watch, in this order.</p>
+        <ul id="favStops"></ul>
       </div>
-      <ul id="stopResults"></ul>
-      <div class="empty" id="stopHint">Search by street (e.g. &ldquo;Hennepin 7th&rdquo;) or the stop number on the sign.</div>
+      <div class="card">
+        <div class="card-head"><h2>Add a stop</h2></div>
+        <div class="search">
+          <div class="field">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="stopQuery" placeholder="Street or stop #" autocomplete="off" enterkeyhint="search">
+          </div>
+          <button class="btn" id="nearMe">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+            <span>Near me</span>
+          </button>
+        </div>
+        <ul id="stopResults"></ul>
+        <p class="hint" id="stopHint">Try a street like &ldquo;Hennepin 7th&rdquo;, or the stop number on the sign.</p>
+      </div>
     </section>
 
-    <section>
-      <div class="head"><h2>Favorite routes</h2><span class="count" id="routeCount"></span></div>
-      <div class="bar">
-        <input type="search" id="routeQuery" placeholder="Filter routes (e.g. 21, Blue, Lake St)" autocomplete="off">
+    <!-- Routes -->
+    <section data-panel="routes" hidden>
+      <div class="card">
+        <div class="card-head"><h2>Favorite routes</h2><span class="count" id="routeCount"></span></div>
+        <p class="hint">Under <b>Fav Routes</b>, your watch lists each route&rsquo;s nearest stops and which way they go.</p>
+        <div class="search">
+          <div class="field">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="routeQuery" placeholder="Filter: 21, Blue, Lake St&hellip;" autocomplete="off">
+          </div>
+        </div>
+        <div id="routeList"></div>
       </div>
-      <ul id="routeList"></ul>
+    </section>
+
+    <!-- Settings -->
+    <section data-panel="settings" hidden>
+      <div class="card">
+        <div class="card-head"><h2>Nearby search radius</h2></div>
+        <p class="hint">How far <b>Nearby</b> and favorite routes look for stops.</p>
+        <div class="segmented" id="radius" role="group" aria-label="Search radius"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>On your watch</h2></div>
+        <ul class="tips">
+          <li><b>Select a departure</b> to set a leave alert: pick your walk time and the watch buzzes when it&rsquo;s time to go.</li>
+          <li><b>Hold Select</b> on any list to refresh it now.</li>
+          <li>The <svg style="display:inline;vertical-align:-2px" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="2.2" cy="13.8" r="2"/><path d="M2.2 6.6a7.2 7.2 0 0 1 7.2 7.2h-2.1a5.1 5.1 0 0 0-5.1-5.1zM2.2 2.4a11.4 11.4 0 0 1 11.4 11.4h-2.1a9.3 9.3 0 0 0-9.3-9.3z"/></svg> icon marks live, GPS-tracked times; others are scheduled.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>About</h2></div>
+        <dl>
+          <div><dt>Version</dt><dd id="version"></dd></div>
+          <div><dt>Live departures</dt><dd>Metro Transit NexTrip</dd></div>
+          <div><dt>Stops &amp; routes</dt><dd id="feedDates">Metro Transit schedule data</dd></div>
+        </dl>
+        <p class="hint">An unofficial app; not affiliated with Metro Transit.</p>
+      </div>
     </section>
   </div>
 </main>
-<div id="toast" role="status"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
-  var state = { favorites: { stops: [], routes: [] }, routes: [], stopInfo: {} };
+  var state = { favorites: { stops: [], routes: [] }, routes: [], stopInfo: {}, settings: {}, radiusChoices: [] };
   var $ = function (id) { return document.getElementById(id); };
+
+  var ICONS = {
+    up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+    remove: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+    sign: '<svg width="40" height="40" viewBox="0 0 25 25" fill="currentColor"><rect x="3" y=".5" width="19" height="15" rx="2.5"/><rect x="11.25" y="15.5" width="2.5" height="7.5"/><rect x="7.5" y="22.5" width="10" height="2" rx=".75"/></svg>'
+  };
 
   function call(msg) {
     return Pebble.sendMessage('pkjs', msg).then(function (reply) {
@@ -101,35 +245,66 @@
   var toastTimer;
   function toast(text) {
     var t = $('toast');
-    t.textContent = text;
+    t.innerHTML = ICONS.check + '<span></span>';
+    t.lastChild.textContent = text;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1500);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1400);
   }
 
   function el(tag, props, children) {
     var e = document.createElement(tag);
     Object.keys(props || {}).forEach(function (k) {
-      if (props[k] === null || props[k] === undefined) return;
-      if (k === 'text') e.textContent = props[k];
-      else if (k === 'class') e.className = props[k];
-      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), props[k]);
-      else e.setAttribute(k, props[k]);
+      var v = props[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'text') e.textContent = v;
+      else if (k === 'html') e.innerHTML = v;
+      else if (k === 'class') e.className = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? '' : v);
     });
     (children || []).forEach(function (c) { if (c) e.appendChild(c); });
     return e;
   }
 
+  // A route badge in the route's official colors.
+  function chip(route, large) {
+    var c = el('span', { class: large ? 'chip lg' : 'chip', text: route.short });
+    if (/^[0-9a-f]{6}$/i.test(route.color || '')) {
+      c.style.background = '#' + route.color;
+      c.style.color = /^0{6}$/.test(route.textColor || '') ? '#000' : '#fff';
+    }
+    return c;
+  }
+
+  function chipRow(routes) {
+    return el('div', { class: 'chips' }, (routes || []).map(function (r) { return chip(r); }));
+  }
+
+  // Don't replace state.favorites with save replies: rendered buttons hold references to its arrays.
   function save() {
-    // Don't replace state.favorites with the reply: rendered buttons hold references to its arrays.
     return call({ cmd: 'save', favorites: state.favorites }).then(function () {
       toast('Saved');
     }).catch(function (err) { toast('Not saved: ' + err.message); });
   }
 
   function stopMeta(s) {
-    return '#' + s.id + (s.distance ? ' · ' + s.distance : '') + (s.routes ? ' · ' + s.routes : '');
+    return 'Stop ' + s.id + (s.distance ? ' · ' + s.distance : '');
   }
+
+  // --- Tabs ---
+  Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (tab) {
+    tab.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('nav button'), function (t) {
+        t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-panel]'), function (p) {
+        p.hidden = p.getAttribute('data-panel') !== tab.getAttribute('data-tab');
+      });
+      try { localStorage.setItem('tab', tab.getAttribute('data-tab')); } catch (e) { /* optional */ }
+      window.scrollTo(0, 0);
+    });
+  });
 
   // --- Favorite stops ---
   function renderFavStops() {
@@ -138,16 +313,23 @@
     var ids = state.favorites.stops;
     $('stopCount').textContent = ids.length ? ids.length + ' saved' : '';
     if (!ids.length) {
-      list.appendChild(el('li', {}, [el('span', { class: 'meta', text: 'None yet. Add stops below.' })]));
+      list.appendChild(el('li', { class: 'empty', html: ICONS.sign }, [
+        el('strong', { text: 'No favorite stops yet' }),
+        el('span', { text: 'Search below or tap Near me to add the stops you use.' })
+      ]));
       return;
     }
     ids.forEach(function (id, i) {
-      var s = state.stopInfo[id] || { id: id, name: 'Stop ' + id };
-      list.appendChild(el('li', {}, [
-        el('div', { class: 'txt' }, [el('div', { class: 'name', text: s.name }), el('div', { class: 'meta', text: stopMeta(s) })]),
-        el('button', { class: 'icon', text: '↑', title: 'Move up', 'aria-label': 'Move up', disabled: i === 0 ? '' : null,
+      var s = state.stopInfo[id] || { id: id, name: 'Stop ' + id, routes: [] };
+      list.appendChild(el('li', { class: 'row' }, [
+        el('div', { class: 'txt' }, [
+          el('div', { class: 'name', text: s.name }),
+          el('div', { class: 'meta', text: stopMeta(s) }),
+          chipRow(s.routes)
+        ]),
+        el('button', { class: 'icon-btn', html: ICONS.up, title: 'Move up', 'aria-label': 'Move ' + s.name + ' up', disabled: i === 0,
           onclick: function () { ids.splice(i - 1, 0, ids.splice(i, 1)[0]); renderFavStops(); save(); } }),
-        el('button', { class: 'icon remove', text: '✕', title: 'Remove', 'aria-label': 'Remove ' + s.name,
+        el('button', { class: 'icon-btn remove', html: ICONS.remove, title: 'Remove', 'aria-label': 'Remove ' + s.name,
           onclick: function () { ids.splice(i, 1); renderFavStops(); renderResults(lastResults); save(); } })
       ]));
     });
@@ -160,16 +342,25 @@
     list.textContent = '';
     results.forEach(function (s) {
       var added = state.favorites.stops.indexOf(s.id) >= 0;
-      list.appendChild(el('li', {}, [
-        el('div', { class: 'txt' }, [el('div', { class: 'name', text: s.name }), el('div', { class: 'meta', text: stopMeta(s) })]),
-        el('button', { class: added ? '' : 'primary', text: added ? 'Added' : 'Add', disabled: added ? '' : null,
-          onclick: function () {
-            state.stopInfo[s.id] = s;
-            state.favorites.stops.push(s.id);
-            renderFavStops(); renderResults(lastResults); save();
-          } })
+      var btn = el('button', {
+        class: added ? 'pill done' : 'pill', html: (added ? ICONS.check : ICONS.plus) + '<span>' + (added ? 'Added' : 'Add') + '</span>',
+        'aria-label': (added ? 'Added ' : 'Add ') + s.name, disabled: added,
+        onclick: function () {
+          state.stopInfo[s.id] = s;
+          state.favorites.stops.push(s.id);
+          renderFavStops(); renderResults(lastResults); save();
+        }
+      });
+      list.appendChild(el('li', { class: 'row' }, [
+        el('div', { class: 'txt' }, [el('div', { class: 'name', text: s.name }), el('div', { class: 'meta', text: stopMeta(s) }), chipRow(s.routes)]),
+        btn
       ]));
     });
+  }
+
+  function showHint(text) {
+    $('stopHint').hidden = !text;
+    if (text) $('stopHint').textContent = text;
   }
 
   var searchTimer, searchSeq = 0;
@@ -178,75 +369,126 @@
     var q = this.value.trim();
     searchTimer = setTimeout(function () {
       var seq = ++searchSeq;
-      if (!q) { renderResults([]); $('stopHint').hidden = false; return; }
+      if (!q) { renderResults([]); showHint('Try a street like “Hennepin 7th”, or the stop number on the sign.'); return; }
       call({ cmd: 'search', query: q }).then(function (reply) {
         if (seq !== searchSeq) return;
         renderResults(reply.results);
-        $('stopHint').hidden = reply.results.length > 0;
-        if (!reply.results.length) $('stopHint').textContent = 'No stops match “' + q + '”.';
+        showHint(reply.results.length ? '' : 'No stops match “' + q + '”.');
       });
     }, 200);
   });
 
   $('nearMe').addEventListener('click', function () {
-    var btn = this;
+    var btn = this, label = btn.querySelector('span');
     btn.disabled = true;
-    btn.textContent = 'Locating…';
+    label.textContent = 'Locating…';
     $('stopQuery').value = '';
     var seq = ++searchSeq;
     call({ cmd: 'nearby' }).then(function (reply) {
       if (seq !== searchSeq) return;
       renderResults(reply.results);
-      $('stopHint').hidden = reply.results.length > 0;
+      showHint(reply.results.length ? '' : 'No stops found nearby.');
     }).catch(function (err) {
-      $('stopHint').hidden = false;
-      $('stopHint').textContent = err.message;
+      showHint(err.message);
     }).then(function () {
       btn.disabled = false;
-      btn.textContent = 'Near me';
+      label.textContent = 'Near me';
     });
   });
 
   // --- Favorite routes ---
   function renderRoutes() {
     var q = $('routeQuery').value.trim().toLowerCase();
-    var list = $('routeList');
-    list.textContent = '';
+    var box = $('routeList');
+    box.textContent = '';
     var favs = state.favorites.routes;
     $('routeCount').textContent = favs.length ? favs.length + ' saved' : '';
-    // Selected routes first, then the rest in Metro Transit's order.
-    var ordered = state.routes.filter(function (r) { return favs.indexOf(r.id) >= 0; })
-      .concat(state.routes.filter(function (r) { return favs.indexOf(r.id) < 0; }));
-    ordered.forEach(function (r) {
-      var hay = (r.short + ' ' + r.label + ' ' + r.desc).toLowerCase();
-      if (q && hay.indexOf(q) < 0) return;
-      var box = el('input', { type: 'checkbox' });
-      box.checked = favs.indexOf(r.id) >= 0;
-      box.addEventListener('change', function () {
-        var i = favs.indexOf(r.id);
-        if (box.checked && i < 0) favs.push(r.id);
-        if (!box.checked && i >= 0) favs.splice(i, 1);
-        $('routeCount').textContent = favs.length ? favs.length + ' saved' : '';
-        save();
+
+    function matches(r) {
+      return !q || (r.short + ' ' + r.label + ' ' + r.desc).toLowerCase().indexOf(q) >= 0;
+    }
+    var groups = [
+      ['Your routes', state.routes.filter(function (r) { return favs.indexOf(r.id) >= 0; })],
+      ['METRO lines', state.routes.filter(function (r) { return favs.indexOf(r.id) < 0 && !/^\d+$/.test(r.short); })],
+      ['Buses', state.routes.filter(function (r) { return favs.indexOf(r.id) < 0 && /^\d+$/.test(r.short); })]
+    ];
+    var shown = 0;
+    groups.forEach(function (g) {
+      var items = g[1].filter(matches);
+      if (!items.length) return;
+      box.appendChild(el('div', { class: 'group', text: g[0] }));
+      var ul = el('ul');
+      items.forEach(function (r) {
+        shown++;
+        var input = el('input', { type: 'checkbox', 'aria-label': r.label });
+        input.checked = favs.indexOf(r.id) >= 0;
+        input.addEventListener('change', function () {
+          var i = favs.indexOf(r.id);
+          if (input.checked && i < 0) favs.push(r.id);
+          if (!input.checked && i >= 0) favs.splice(i, 1);
+          $('routeCount').textContent = favs.length ? favs.length + ' saved' : '';
+          save();
+        });
+        ul.appendChild(el('label', { class: 'row' }, [
+          chip(r, true),
+          el('div', { class: 'txt' }, [el('div', { class: 'name', text: r.label }), el('div', { class: 'meta', text: r.desc })]),
+          el('span', { class: 'switch' }, [input, el('span')])
+        ]));
       });
-      list.appendChild(el('li', {}, [el('label', { class: 'route txt', style: 'display:flex;gap:12px;align-items:center' }, [
-        box,
-        el('div', {}, [el('div', { class: 'name', text: r.label }), el('div', { class: 'meta', text: r.desc })])
-      ])]));
+      box.appendChild(ul);
     });
+    if (!shown) {
+      box.appendChild(el('div', { class: 'empty' }, [el('span', { text: 'No routes match “' + q + '”.' })]));
+    }
   }
   $('routeQuery').addEventListener('input', renderRoutes);
+
+  // --- Settings ---
+  function renderSettings() {
+    var seg = $('radius');
+    seg.textContent = '';
+    state.radiusChoices.forEach(function (mi) {
+      seg.appendChild(el('button', {
+        text: mi + ' mi', 'aria-pressed': state.settings.radius === mi ? 'true' : 'false',
+        onclick: function () {
+          state.settings.radius = mi;
+          renderSettings();
+          call({ cmd: 'saveSettings', settings: state.settings }).then(function () { toast('Saved'); })
+            .catch(function (err) { toast('Not saved: ' + err.message); });
+        }
+      }));
+    });
+  }
+
+  function formatDate(yyyymmdd) {
+    var m = /^(\d{4})(\d{2})(\d{2})$/.exec(yyyymmdd || '');
+    if (!m) return '';
+    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
 
   // --- Start ---
   function start() {
     call({ cmd: 'get' }).then(function (reply) {
       state.favorites = reply.favorites;
       state.routes = reply.routes;
+      state.settings = reply.settings || { radius: 10 };
+      state.radiusChoices = reply.radiusChoices || [1, 2, 5, 10];
       reply.favoriteStops.forEach(function (s) { state.stopInfo[s.id] = s; });
+      $('version').textContent = reply.version || '';
+      var feed = reply.feed || {};
+      if (feed.end) {
+        $('feedDates').textContent = 'Schedules through ' + formatDate(feed.end);
+      }
       $('notice').hidden = true;
       $('app').hidden = false;
       renderFavStops();
       renderRoutes();
+      renderSettings();
+      try {
+        var tab = localStorage.getItem('tab');
+        var btn = tab && document.querySelector('nav button[data-tab="' + tab + '"]');
+        if (btn) btn.click();
+      } catch (e) { /* optional */ }
     }).catch(function (err) {
       $('notice').textContent = 'Could not load settings: ' + err.message;
     });

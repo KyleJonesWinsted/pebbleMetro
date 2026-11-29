@@ -136,6 +136,76 @@ def action_icons(size=18):
     save_sized(img, "action_check.png", size)
 
 
+def app_icon():
+    """Launcher icon: a white bus front on a rounded blue tile, yellow headlights.
+
+    Color version uses exact Pebble palette colors (no dithering); app_icon~bw.png is the
+    black-and-white variant the SDK picks for 1-bit watches.
+    """
+    def mask(draw_fn):
+        img, d = canvas()
+        draw_fn(d)
+        return img.resize((SIZE, SIZE), Image.LANCZOS).point(lambda p: 255 if p >= 128 else 0)
+
+    tile = mask(lambda d: d.rounded_rectangle(s(0.5, 0.5, 24.5, 24.5), radius=5.5 * SS, fill=255))
+
+    def body(d):
+        d.rounded_rectangle(s(5.5, 3.5, 19.5, 19.5), radius=2.5 * SS, fill=255)
+        d.rectangle(s(7, 19, 10, 22), fill=255)          # wheels
+        d.rectangle(s(15, 19, 18, 22), fill=255)
+        d.rectangle(s(3.5, 7.5, 5, 11), fill=255)        # mirrors
+        d.rectangle(s(20, 7.5, 21.5, 11), fill=255)
+    bus = mask(body)
+    glass = mask(lambda d: d.rounded_rectangle(s(7.2, 6.2, 17.8, 12.2), radius=1 * SS, fill=255))
+    lights = mask(lambda d: (d.ellipse(s(7.4, 14.6, 10.2, 17.4), fill=255),
+                             d.ellipse(s(14.8, 14.6, 17.6, 17.4), fill=255)))
+
+    for name, tile_rgb, light_rgb in (("app_icon.png", (0x00, 0x55, 0xAA), (0xFF, 0xFF, 0x00)),
+                                      ("app_icon~bw.png", (0, 0, 0), (0, 0, 0))):
+        out = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+        px = out.load()
+        for y in range(SIZE):
+            for x in range(SIZE):
+                if not tile.getpixel((x, y)):
+                    continue
+                color = tile_rgb
+                if bus.getpixel((x, y)):
+                    color = (255, 255, 255)
+                    if glass.getpixel((x, y)):
+                        color = tile_rgb
+                    elif lights.getpixel((x, y)):
+                        color = light_rgb
+                px[x, y] = color + (255,)
+        out.save(os.path.join(OUT, name))
+
+
+def store_icons():
+    """App store listing icons (80x80 small, 144x144 large): the bus tile, smooth and full color.
+
+    Uses the original bus design, not Metro Transit's logo: a public listing is exactly the use
+    their logo terms rule out.
+    """
+    store = os.path.join(os.path.dirname(OUT.rstrip(os.sep)), "..", "store")
+    store = os.path.normpath(store)
+    os.makedirs(store, exist_ok=True)
+    for name, size in (("icon_small.png", 80), ("icon_large.png", 144)):
+        k = size * 4 / 25.0  # draw at 4x on the 25-unit grid, then downsample
+        big = Image.new("RGBA", (size * 4, size * 4), (0, 0, 0, 0))
+        d = ImageDraw.Draw(big)
+        g = lambda *v: [x * k for x in v]
+        d.rounded_rectangle(g(0.5, 0.5, 24.5, 24.5), radius=5.5 * k, fill=(0x00, 0x55, 0xAA, 255))
+        white = (255, 255, 255, 255)
+        d.rounded_rectangle(g(5.5, 3.5, 19.5, 19.5), radius=2.5 * k, fill=white)
+        d.rounded_rectangle(g(7, 18, 10, 22), radius=0.6 * k, fill=white)
+        d.rounded_rectangle(g(15, 18, 18, 22), radius=0.6 * k, fill=white)
+        d.rounded_rectangle(g(3.5, 7.5, 5.2, 11), radius=0.5 * k, fill=white)
+        d.rounded_rectangle(g(19.8, 7.5, 21.5, 11), radius=0.5 * k, fill=white)
+        d.rounded_rectangle(g(7.2, 6.2, 17.8, 12.2), radius=1 * k, fill=(0x00, 0x55, 0xAA, 255))
+        d.ellipse(g(7.4, 14.6, 10.2, 17.4), fill=(0xFF, 0xD4, 0x00, 255))
+        d.ellipse(g(14.8, 14.6, 17.6, 17.4), fill=(0xFF, 0xD4, 0x00, 255))
+        big.resize((size, size), Image.LANCZOS).save(os.path.join(store, name))
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     pin()
@@ -144,4 +214,6 @@ if __name__ == "__main__":
     live()
     bell()
     action_icons()
+    app_icon()
+    store_icons()
     print("Wrote icons to", OUT)

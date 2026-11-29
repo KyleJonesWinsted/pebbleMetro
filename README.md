@@ -1,4 +1,4 @@
-# Metro Stops for Pebble
+# MN Metro Bus for Pebble
 
 Nearby Metro Transit (Minneapolis–St. Paul) stops and live departures on a Pebble Time 2 (`emery`), with builds for `basalt` and `diorite` too.
 
@@ -63,3 +63,34 @@ python3 tools/build_stops.py   # downloads the feed and rewrites src/pkjs/stops.
 ## Tuning
 
 Constants at the top of `src/pkjs/index.js`: `MAX_STOPS`, `MAX_RADIUS_MI`.
+
+## App store listing
+
+A sideloaded app shows only its name and version in the Pebble app. The description,
+screenshots and icons appear once the app is published to the Pebble App Store with
+`pebble publish`. Everything for the listing is in `store/`:
+
+- `description.txt`: listing text. `release-notes.txt`: notes for this version.
+- `icon_small.png` (80×80) and `icon_large.png` (144×144): store icons (the original bus
+  design; regenerate with `python3 tools/make_icons.py`).
+- `screenshots/`: `<platform>_<nn>-<screen>.png`, captured from the emulators by
+  `~/.local/share/uv/tools/pebble-tool/bin/python tools/store_screenshots.py`. Run it **during the
+  day**: the departures and leave-alert shots are skipped when buses aren't running.
+
+Before publishing, switch the launcher icon back to the original design: in `package.json`, set
+`APP_ICON` to `images/app_icon.png`. The circle-T logo is Metro Transit's trademark, and a public
+listing is the use their logo terms rule out.
+
+```sh
+pebble login
+pebble publish \
+  --description "$(cat store/description.txt)" \
+  --release-notes "$(cat store/release-notes.txt)" \
+  --icon-small store/icon_small.png --icon-large store/icon_large.png \
+  --screenshots store/screenshots/*.png
+```
+
+It asks for a category and anything else it needs. Note: this pebble-tool version (5.3.0) sends
+every upload as visible and published, whatever `--is-published` says, so the app goes public as
+soon as the command finishes. Get everything right first.
+

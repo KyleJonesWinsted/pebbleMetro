@@ -1,0 +1,13 @@
+Live Metro Transit bus and train times for the Twin Cities, right on your wrist.
+
+• Nearby: the closest stops to you, with distance, direction and the routes that serve them.
+• Fav Routes: pick your routes and see their nearest stops, labeled with which way they go (e.g. "SB · Mall of America").
+• Fav Stops: one tap to the departures at the stops you use every day.
+• Live departures with big countdowns, colored route badges, and a signal icon on GPS-tracked times.
+• Leave alerts: choose a bus, set your walk time, and your watch buzzes when it's time to go, even if the app is closed.
+
+Set up favorites and the search radius from this app's settings in the Pebble app: search stops by street or stop number, or tap Near me.
+
+Departure times come from Metro Transit's NexTrip service; stops and routes from Metro Transit's published schedule data.
+
+MN Metro Bus is an unofficial app and is not affiliated with or endorsed by Metro Transit.
