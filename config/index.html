@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metro Stops Settings</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #16181d; --muted: #646b78; --line: #e1e4ea;
+    --accent: #0053a0; --accent-text: #fff; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --card: #1b1e24; --text: #eceef2; --muted: #9aa1ad; --line: #2c3038;
+      --accent: #4c9ae8; --accent-text: #08121e; --danger: #f2827a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 48px; }
+  h1 { font-size: 22px; margin: 4px 0 16px; }
+  h2 { font-size: 17px; margin: 0; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 16px 10px; }
+  .count { color: var(--muted); font-size: 14px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); min-height: 56px; }
+  li .txt { flex: 1; min-width: 0; }
+  li .name { font-weight: 600; overflow-wrap: anywhere; }
+  li .meta { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .empty { color: var(--muted); padding: 4px 16px 14px; font-size: 14px; }
+  .bar { display: flex; gap: 8px; padding: 0 16px 12px; }
+  input[type=search] {
+    flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px;
+  }
+  button {
+    font: inherit; font-size: 14px; font-weight: 600; border-radius: 8px; padding: 8px 12px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.icon { padding: 6px 10px; min-width: 38px; }
+  button.remove { color: var(--danger); }
+  button:disabled { opacity: .5; cursor: default; }
+  .sub { padding: 6px 16px 6px; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; border-top: 1px solid var(--line); }
+  label.route { cursor: pointer; }
+  label.route input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+  #routeList { max-height: 420px; overflow-y: auto; }
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #toast.show { opacity: 1; }
+  #notice { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Metro Stops</h1>
+  <p id="notice">Connecting to the watch app&hellip;</p>
+
+  <div id="app" hidden>
+    <section>
+      <div class="head"><h2>Favorite stops</h2><span class="count" id="stopCount"></span></div>
+      <ul id="favStops"></ul>
+      <div class="sub">Add a stop</div>
+      <div class="bar" style="padding-top:8px">
+        <input type="search" id="stopQuery" placeholder="Street name or stop #" autocomplete="off">
+        <button id="nearMe">Near me</button>
+      </div>
+      <ul id="stopResults"></ul>
+      <div class="empty" id="stopHint">Search by street (e.g. &ldquo;Hennepin 7th&rdquo;) or the stop number on the sign.</div>
+    </section>
+
+    <section>
+      <div class="head"><h2>Favorite routes</h2><span class="count" id="routeCount"></span></div>
+      <div class="bar">
+        <input type="search" id="routeQuery" placeholder="Filter routes (e.g. 21, Blue, Lake St)" autocomplete="off">
+      </div>
+      <ul id="routeList"></ul>
+    </section>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+(function () {
+  var state = { favorites: { stops: [], routes: [] }, routes: [], stopInfo: {} };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function call(msg) {
+    return Pebble.sendMessage('pkjs', msg).then(function (reply) {
+      if (reply && reply.error) throw new Error(reply.error);
+      return reply;
+    });
+  }
+
+  var toastTimer;
+  function toast(text) {
+    var t = $('toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1500);
+  }
+
+  function el(tag, props, children) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (props[k] === null || props[k] === undefined) return;
+      if (k === 'text') e.textContent = props[k];
+      else if (k === 'class') e.className = props[k];
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), props[k]);
+      else e.setAttribute(k, props[k]);
+    });
+    (children || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+
+  function save() {
+    // Don't replace state.favorites with the reply: rendered buttons hold references to its arrays.
+    return call({ cmd: 'save', favorites: state.favorites }).then(function () {
+      toast('Saved');
+    }).catch(function (err) { toast('Not saved: ' + err.message); });
+  }
+
+  function stopMeta(s) {
+    return '#' + s.id + (s.distance ? ' · ' + s.distance : '') + (s.routes ? ' · ' + s.routes : '');
+  }
+
+  // --- Favorite stops ---
+  function renderFavStops() {
+    var list = $('favStops');
+    list.textContent = '';
+    var ids = state.favorites.stops;
+    $('stopCount').textContent = ids.length ? ids.length + ' saved' : '';
+    if (!ids.length) {
+      list.appendChild(el('li', {}, [el('span', { class: 'meta', text: 'None yet. Add stops below.' })]));
+      return;
+    }
+    ids.forEach(function (id, i) {
+      var s = state.stopInfo[id] || { id: id, name: 'Stop ' + id };
+      list.appendChild(el('li', {}, [
+        el('div', { class: 'txt' }, [el('div', { class: 'name', text: s.name }), el('div', { class: 'meta', text: stopMeta(s) })]),
+        el('button', { class: 'icon', text: '↑', title: 'Move up', 'aria-label': 'Move up', disabled: i === 0 ? '' : null,
+          onclick: function () { ids.splice(i - 1, 0, ids.splice(i, 1)[0]); renderFavStops(); save(); } }),
+        el('button', { class: 'icon remove', text: '✕', title: 'Remove', 'aria-label': 'Remove ' + s.name,
+          onclick: function () { ids.splice(i, 1); renderFavStops(); renderResults(lastResults); save(); } })
+      ]));
+    });
+  }
+
+  var lastResults = [];
+  function renderResults(results) {
+    lastResults = results;
+    var list = $('stopResults');
+    list.textContent = '';
+    results.forEach(function (s) {
+      var added = state.favorites.stops.indexOf(s.id) >= 0;
+      list.appendChild(el('li', {}, [
+        el('div', { class: 'txt' }, [el('div', { class: 'name', text: s.name }), el('div', { class: 'meta', text: stopMeta(s) })]),
+        el('button', { class: added ? '' : 'primary', text: added ? 'Added' : 'Add', disabled: added ? '' : null,
+          onclick: function () {
+            state.stopInfo[s.id] = s;
+            state.favorites.stops.push(s.id);
+            renderFavStops(); renderResults(lastResults); save();
+          } })
+      ]));
+    });
+  }
+
+  var searchTimer, searchSeq = 0;
+  $('stopQuery').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    var q = this.value.trim();
+    searchTimer = setTimeout(function () {
+      var seq = ++searchSeq;
+      if (!q) { renderResults([]); $('stopHint').hidden = false; return; }
+      call({ cmd: 'search', query: q }).then(function (reply) {
+        if (seq !== searchSeq) return;
+        renderResults(reply.results);
+        $('stopHint').hidden = reply.results.length > 0;
+        if (!reply.results.length) $('stopHint').textContent = 'No stops match “' + q + '”.';
+      });
+    }, 200);
+  });
+
+  $('nearMe').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = 'Locating…';
+    $('stopQuery').value = '';
+    var seq = ++searchSeq;
+    call({ cmd: 'nearby' }).then(function (reply) {
+      if (seq !== searchSeq) return;
+      renderResults(reply.results);
+      $('stopHint').hidden = reply.results.length > 0;
+    }).catch(function (err) {
+      $('stopHint').hidden = false;
+      $('stopHint').textContent = err.message;
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = 'Near me';
+    });
+  });
+
+  // --- Favorite routes ---
+  function renderRoutes() {
+    var q = $('routeQuery').value.trim().toLowerCase();
+    var list = $('routeList');
+    list.textContent = '';
+    var favs = state.favorites.routes;
+    $('routeCount').textContent = favs.length ? favs.length + ' saved' : '';
+    // Selected routes first, then the rest in Metro Transit's order.
+    var ordered = state.routes.filter(function (r) { return favs.indexOf(r.id) >= 0; })
+      .concat(state.routes.filter(function (r) { return favs.indexOf(r.id) < 0; }));
+    ordered.forEach(function (r) {
+      var hay = (r.short + ' ' + r.label + ' ' + r.desc).toLowerCase();
+      if (q && hay.indexOf(q) < 0) return;
+      var box = el('input', { type: 'checkbox' });
+      box.checked = favs.indexOf(r.id) >= 0;
+      box.addEventListener('change', function () {
+        var i = favs.indexOf(r.id);
+        if (box.checked && i < 0) favs.push(r.id);
+        if (!box.checked && i >= 0) favs.splice(i, 1);
+        $('routeCount').textContent = favs.length ? favs.length + ' saved' : '';
+        save();
+      });
+      list.appendChild(el('li', {}, [el('label', { class: 'route txt', style: 'display:flex;gap:12px;align-items:center' }, [
+        box,
+        el('div', {}, [el('div', { class: 'name', text: r.label }), el('div', { class: 'meta', text: r.desc })])
+      ])]));
+    });
+  }
+  $('routeQuery').addEventListener('input', renderRoutes);
+
+  // --- Start ---
+  function start() {
+    call({ cmd: 'get' }).then(function (reply) {
+      state.favorites = reply.favorites;
+      state.routes = reply.routes;
+      reply.favoriteStops.forEach(function (s) { state.stopInfo[s.id] = s; });
+      $('notice').hidden = true;
+      $('app').hidden = false;
+      renderFavStops();
+      renderRoutes();
+    }).catch(function (err) {
+      $('notice').textContent = 'Could not load settings: ' + err.message;
+    });
+  }
+
+  if (!window.Pebble || !Pebble.sendMessage) {
+    $('notice').textContent = 'Open this page from the app’s settings in the Pebble phone app.';
+    return;
+  }
+  var started = false;
+  Pebble.addEventListener('ready', function (e) {
+    if (e.target === 'pkjs' && !started) { started = true; start(); }
+  });
+})();
+</script>
+</body>
+</html>
