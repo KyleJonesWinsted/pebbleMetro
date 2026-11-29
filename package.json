@@ -5,6 +5,9 @@
   "keywords": ["pebble-app", "transit", "minneapolis", "metro-transit"],
   "private": true,
   "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
   "dependencies": {},
   "pebble": {
     "displayName": "MN Metro Bus",

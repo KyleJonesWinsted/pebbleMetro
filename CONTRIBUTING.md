@@ -18,7 +18,10 @@ first. The app shows what NexTrip returns, so some problems are on Metro Transit
 
 See the [README](README.md) for setup and building. Before opening a pull request:
 
-- Run `pebble build` and make sure it finishes without new warnings.
+- Run `npm test` and `pebble build`, and make sure the build has no new warnings. CI runs
+  both on your pull request.
+- If you change `src/pkjs/transit.js`, add or update tests in `test/`. Logic that doesn't need
+  the Pebble APIs belongs in `transit.js` rather than `index.js`, so it can be tested.
 - Try your change in the emulators. At least check `emery` (Pebble Time 2) and one round
   watch (`gabbro` or `chalk`), since round screens use their own layouts.
 - If you change a screen's layout, also check `diorite` (Pebble 2), which is black and white.

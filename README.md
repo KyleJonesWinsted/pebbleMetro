@@ -2,6 +2,11 @@
 
 # MN Metro Bus
 
+[![CI](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml/badge.svg)](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Pebble SDK 4.44](https://img.shields.io/badge/Pebble_SDK-4.44-orange.svg)
+![Platforms](https://img.shields.io/badge/platforms-emery_%7C_basalt_%7C_diorite_%7C_gabbro_%7C_chalk-lightgrey.svg)
+
 A Pebble watchapp for Metro Transit in Minneapolis–St. Paul. It shows the stops near you and
 live departure times, and can buzz you when it's time to leave for your bus.
 
@@ -42,11 +47,25 @@ pebble install --phone <PHONE_IP>           # install on a real watch
 
 - `src/c/main.c`: the watch app. The comment at the top documents the message protocol between
   the watch and the phone.
-- `src/pkjs/index.js`: runs on the phone. It finds nearby stops, keeps favorites and calls
-  NexTrip (`https://svc.metrotransit.org/nextrip/{stop_id}`, no API key needed).
+- `src/pkjs/index.js`: runs on the phone. It handles messages from the watch and the settings
+  page, location, favorites and calls to NexTrip
+  (`https://svc.metrotransit.org/nextrip/{stop_id}`, no API key needed).
+- `src/pkjs/transit.js`: the phone-side logic that doesn't need the phone: stop search,
+  distances, route badges and turning NexTrip responses into rows for the watch.
 - `src/pkjs/stops.js`: every stop and route, generated from Metro Transit's GTFS feed.
 - `config/index.html`: the settings page, bundled with the app.
+- `test/`: unit tests for `transit.js`.
 - `tools/`: scripts to rebuild the stop list, icons, store screenshots and banner.
+
+### Tests
+
+```sh
+npm test
+```
+
+This runs the tests in `test/` with Node's built-in test runner (Node 18 or newer, nothing to
+install). GitHub Actions runs them on every push and pull request, along with a full
+`pebble build`.
 
 ### Updating the stop list
 
@@ -54,6 +73,7 @@ Metro Transit publishes a new schedule a few times a year. To pick it up:
 
 ```sh
 python3 tools/build_stops.py
+npm test
 ```
 
 The settings page shows the date the current data runs through.

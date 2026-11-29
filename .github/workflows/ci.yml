@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  PEBBLE_TOOL_VERSION: "5.3.0"
+  PEBBLE_SDK_VERSION: "4.44"
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SDK install runs npm.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: astral-sh/setup-uv@v6
+
+      # Python 3.13 because pypkjs doesn't build on newer versions yet.
+      - name: Install pebble-tool
+        run: uv tool install --python 3.13 "pebble-tool==${PEBBLE_TOOL_VERSION}"
+
+      - name: Cache the Pebble SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pebble-sdk
+          key: pebble-sdk-${{ env.PEBBLE_SDK_VERSION }}-tool-${{ env.PEBBLE_TOOL_VERSION }}
+
+      # Installing an SDK that's already there fails, so only do it on a cache miss.
+      - name: Install the Pebble SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: pebble sdk install "${PEBBLE_SDK_VERSION}"
+
+      - name: Build
+        run: pebble build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mn-metro-bus
+          path: build/*.pbw
