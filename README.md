@@ -12,7 +12,14 @@ Metro Transit ─┬─ Nearby ────────────────�
 
 - **Watch (`src/c/main.c`)**: a stack of list screens. Departures refresh every 30 s while open.
   Long-press Select on any list to refresh it now.
-- **Leave alerts**: Select a departure, set your walk time (Up/Down, remembered per stop) and
+- **Departure screen**: selecting a departure shows a big countdown (inside a ring in the route's
+  color on Pebble Time 2, with a progress bar on smaller screens). Up/Down step through the
+  stop's other buses; the bell (Select) sets a leave alert.
+- **Touch (Pebble Time 2, `PBL_TOUCH`)**: lists scroll by touch and opt into the system touch
+  navigation bridge. The departure screen takes taps on its action bar icons, swipe up/down for
+  next/previous bus and swipe right for back; the leave-alert editor adds dragging up/down to
+  change the walk time. Not testable in the emulator, which has no touch input.
+- **Leave alerts**: From the departure screen, press the bell, set your walk time (Up/Down, remembered per stop) and
   confirm. A wakeup buzzes the watch at departure minus walk time, even if the app is closed,
   and opens that stop under a red "Leave now!" bar. While the stop's departures are open, the
   alert follows the bus if it runs early or late. Hold Select on the alert screen to cancel.
@@ -75,7 +82,7 @@ screenshots and icons appear once the app is published to the Pebble App Store w
   design; regenerate with `python3 tools/make_icons.py`).
 - `screenshots/`: `<platform>_<nn>-<screen>.png`, captured from the emulators by
   `~/.local/share/uv/tools/pebble-tool/bin/python tools/store_screenshots.py`. Run it **during the
-  day**: the departures and leave-alert shots are skipped when buses aren't running.
+  day**: the departures, countdown and leave-alert shots are skipped when buses aren't running.
 
 Before publishing, switch the launcher icon back to the original design: in `package.json`, set
 `APP_ICON` to `images/app_icon.png`. The circle-T logo is Metro Transit's trademark, and a public

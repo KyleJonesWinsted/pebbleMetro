@@ -31,7 +31,8 @@
         { "type": "bitmap", "name": "ICON_BELL", "file": "images/bell.png", "memoryFormat": "1BitPalette" },
         { "type": "bitmap", "name": "ACTION_UP", "file": "images/action_up.png", "memoryFormat": "1BitPalette" },
         { "type": "bitmap", "name": "ACTION_CHECK", "file": "images/action_check.png", "memoryFormat": "1BitPalette" },
-        { "type": "bitmap", "name": "ACTION_DOWN", "file": "images/action_down.png", "memoryFormat": "1BitPalette" }
+        { "type": "bitmap", "name": "ACTION_DOWN", "file": "images/action_down.png", "memoryFormat": "1BitPalette" },
+        { "type": "bitmap", "name": "ACTION_BELL", "file": "images/action_bell.png", "memoryFormat": "1BitPalette" }
       ]
     }
   }

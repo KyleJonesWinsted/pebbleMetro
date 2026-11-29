@@ -9,7 +9,7 @@ downtown Minneapolis, loads sample favorites through the settings page's message
 the app and saves <platform>_<nn>-<screen>.png (the naming `pebble publish` expects).
 
 Departures are live, so run it during the day: at night stops may show "No upcoming departures"
-and the leave-alert shot is skipped.
+and the departures, countdown and leave-alert shots are skipped.
 """
 import json
 import os
@@ -93,12 +93,15 @@ def capture(platform):
     if departures_now(FIRST_NEARBY_STOP) >= 3:
         button("select", 5)           # first stop's departures
         shot("02-departures")
-        button("select", 2)           # leave alert editor for the first bus
-        shot("05-leave-alert")
+        button("select", 3)           # countdown screen for the first bus
+        shot("05-countdown")
+        button("select", 2)           # bell: leave alert editor
+        shot("07-leave-alert")
         button("back")                # close the editor without setting an alert
+        button("back")                # back to the departures list
         button("back")
     else:
-        print("[{}] too few departures right now; skipped departures and leave-alert shots "
+        print("[{}] too few departures right now; skipped departures, countdown and leave-alert shots "
               "(run during the day)".format(platform))
     button("back")
     button("down")                    # Fav Routes

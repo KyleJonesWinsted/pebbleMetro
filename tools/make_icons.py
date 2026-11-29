@@ -124,7 +124,15 @@ def bell():
 
 
 def action_icons(size=18):
-    """Up / check / down for the leave-alert screen's action bar."""
+    """Up / check / down / bell for the action bars (leave-alert editor, departure screen)."""
+    img, d = canvas()
+    d.ellipse(s(10.5, 0.5, 14.5, 4.5), fill=255)
+    d.pieslice(s(5, 3, 20, 18), 180, 360, fill=255)
+    d.polygon([(x * SS, y * SS) for x, y in [(5, 10.5), (20, 10.5), (21.5, 17), (3.5, 17)]], fill=255)
+    d.rounded_rectangle(s(1.5, 16.5, 23.5, 19.5), radius=1.2 * SS, fill=255)
+    d.pieslice(s(9, 17.5, 16, 24.5), 0, 180, fill=255)
+    save_sized(img, "action_bell.png", size)
+
     for name, pts in (("action_up.png", [(9, 3), (16, 13), (2, 13)]),
                       ("action_down.png", [(2, 5), (16, 5), (9, 15)])):
         img = Image.new("L", (size * SS, size * SS), 0)

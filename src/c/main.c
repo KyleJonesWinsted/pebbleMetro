@@ -90,6 +90,15 @@ typedef struct {
   char status[STATUS_LEN];  // shown in place of the list when count == 0
   bool alert_banner;        // opened by a firing leave alert: red "Leave now!" title bar
   bool alert_row_selected;  // the alerted trip's row has been scrolled to
+
+  // Departure screen: one bus, big countdown (a REQ_DEPARTURES view without a menu).
+  bool detail;
+  char detail_trip[TRIP_LEN];  // which bus
+  Item detail_item;            // its latest row (kept when a refresh fails)
+  bool detail_gone;            // a refresh no longer lists it: it has left
+  Layer *canvas;
+  ActionBarLayer *action_bar;
+  AppTimer *second_timer;      // redraws the countdown
 } View;
 
 // A pending (or just-fired) "leave now" buzz for one departure. Persisted so a wakeup can
@@ -113,12 +122,16 @@ static int32_t s_next_seq = 1;
 // Main-menu icons (nearby, routes, stops, alert bell). 1-bit palettized: recolored to match the
 // row's text.
 static GBitmap *s_main_icons[4];
-static GBitmap *s_action_up, *s_action_check, *s_action_down;
+static GBitmap *s_action_up, *s_action_check, *s_action_down, *s_action_bell;
 static LeaveAlert s_alert;
 // Drawn beside live departure times.
 static GBitmap *s_live_icon;
 
 static View *push_view(int request, const char *header, const char *stop_id, const char *route);
+static void push_detail(View *from, const Item *it);
+static void view_load(Window *window);
+static void view_appear(Window *window);
+static void view_unload(Window *window);
 static void alert_editor_open(View *from, const Item *it);
 
 // ---------------------------------------------------------------------------
@@ -231,6 +244,12 @@ static void format_clock(time_t t, char *buf, size_t len) {
   }
 }
 
+// Whole minutes until `depart`, rounded up (a bus 4m10s away is "5 min"); 0 when due.
+static int minutes_left(time_t depart) {
+  int secs = (int)(depart - time(NULL));
+  return secs <= 0 ? 0 : (secs + 59) / 60;
+}
+
 // ---------------------------------------------------------------------------
 // Leave alerts
 // ---------------------------------------------------------------------------
@@ -337,9 +356,15 @@ static const char *loading_text(int request) {
   }
 }
 
+static void detail_sync(View *v);
+
 static void view_reload(View *v) {
   if (v->menu) {
     menu_layer_reload_data(v->menu);
+  }
+  if (v->canvas) {
+    detail_sync(v);
+    layer_mark_dirty(v->canvas);
   }
 }
 
@@ -540,17 +565,34 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
   graphics_context_set_text_color(ctx, hl ? GColorWhite : GColorBlack);
 
   // "11 Min" -> big "11" over a small "min"; "Due" and clock times ("12:42") as they are.
+  // Live-format times are recomputed from the departure time so they count down between
+  // refreshes and match the departure screen.
   const char *suffix = strstr(it->detail, " Min");
+  char computed[12] = "";
+  if (suffix && parse_departure_key(it->key, &depart, &trip)) {
+    int mins = minutes_left(depart);
+    if (mins == 0) {
+      suffix = NULL;
+      copy_str(computed, sizeof(computed), "Due");
+    } else {
+      snprintf(computed, sizeof(computed), "%d", mins);
+    }
+  }
   int16_t icon_y;
   if (suffix) {
     char num[8];
-    copy_field(num, sizeof(num), it->detail, suffix - it->detail);
+    if (computed[0]) {
+      copy_str(num, sizeof(num), computed);
+    } else {
+      copy_field(num, sizeof(num), it->detail, suffix - it->detail);
+    }
     draw_text(ctx, num, FONT_KEY_GOTHIC_28_BOLD, GRect(x, -5, time_w, 32), GTextAlignmentRight);
     graphics_context_set_text_color(ctx, hl ? GColorWhite : COLOR_SECONDARY);
     draw_text(ctx, "min", FONT_KEY_GOTHIC_14, GRect(x, 27, time_w, 18), GTextAlignmentRight);
     icon_y = 30;
   } else {
-    draw_text(ctx, it->detail, FONT_KEY_GOTHIC_18_BOLD, GRect(x - 8, 2, time_w + 8, 22), GTextAlignmentRight);
+    draw_text(ctx, computed[0] ? computed : it->detail, FONT_KEY_GOTHIC_18_BOLD, GRect(x - 8, 2, time_w + 8, 22),
+              GTextAlignmentRight);
     icon_y = 27;
   }
 
@@ -683,7 +725,7 @@ static void on_select(MenuLayer *menu, MenuIndex *idx, void *ctx) {
       }
       break;
     case REQ_DEPARTURES:
-      alert_editor_open(v, it);
+      push_detail(v, it);
       break;
     case REQ_NEARBY:
     case REQ_FAV_STOPS:
@@ -706,6 +748,369 @@ static void on_select_long(MenuLayer *menu, MenuIndex *idx, void *ctx) {
     vibes_short_pulse();
     view_request(v);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Departure screen: big countdown for one bus
+//   Up/Down: previous/next bus at this stop   Select (bell): leave alert   Hold Select: refresh
+// ---------------------------------------------------------------------------
+
+// Index of the screen's bus in its latest list, or -1.
+static int detail_index(const View *v) {
+  for (int i = 0; i < v->count; i++) {
+    time_t depart;
+    const char *trip;
+    if (parse_departure_key(v->items[i].key, &depart, &trip) && strcmp(trip, v->detail_trip) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// After new data: pick up the bus's latest row, or notice it's gone.
+static void detail_sync(View *v) {
+  if (v->count == 0) {
+    return;  // error or loading: keep showing what we had, counting down locally
+  }
+  int i = detail_index(v);
+  v->detail_gone = i < 0;
+  if (i >= 0) {
+    v->detail_item = v->items[i];
+  }
+}
+
+#define RING_SCALE_SECS (60 * 60)  // a full ring = an hour away
+#define RING_THICKNESS 9
+#define COLOR_TRACK PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack)
+
+// The route color, unless it's too pale to show on white (e.g. Gold, light blue).
+static GColor detail_accent(const Item *it) {
+#if defined(PBL_COLOR)
+  GColor c = it->badge_color;
+  if (it->badge_dark_text) {
+    return COLOR_HIGHLIGHT;
+  }
+  return c;
+#else
+  return GColorBlack;
+#endif
+}
+
+static int32_t ring_angle(int secs) {
+  if (secs < 0) secs = 0;
+  if (secs > RING_SCALE_SECS) secs = RING_SCALE_SECS;
+  return (int32_t)((int64_t)TRIG_MAX_ANGLE * secs / RING_SCALE_SECS);
+}
+
+static void fill_dot(GContext *ctx, GPoint p, uint16_t r, GColor color) {
+  graphics_context_set_fill_color(ctx, color);
+  graphics_fill_circle(ctx, p, r);
+}
+
+// Big countdown inside a ring that empties as the bus gets close.
+static void draw_ring(GContext *ctx, GRect ring, const View *v, int secs, GColor accent) {
+  graphics_context_set_fill_color(ctx, COLOR_TRACK);
+  graphics_fill_radial(ctx, ring, GOvalScaleModeFitCircle, RING_THICKNESS, 0, TRIG_MAX_ANGLE);
+  GRect mid = grect_inset(ring, GEdgeInsets(RING_THICKNESS / 2));
+  if (!v->detail_gone && secs > 0) {
+    int32_t end = ring_angle(secs);
+    graphics_context_set_fill_color(ctx, accent);
+    graphics_fill_radial(ctx, ring, GOvalScaleModeFitCircle, RING_THICKNESS, 0, end);
+    // Round caps
+    fill_dot(ctx, gpoint_from_polar(mid, GOvalScaleModeFitCircle, 0), RING_THICKNESS / 2, accent);
+    fill_dot(ctx, gpoint_from_polar(mid, GOvalScaleModeFitCircle, end), RING_THICKNESS / 2, accent);
+  }
+  // Leave-alert marker: where the ring will be when the watch buzzes.
+  if (s_alert.active && !v->detail_gone && alert_matches(atoi(v->stop_id), v->detail_trip)) {
+    GPoint m = gpoint_from_polar(mid, GOvalScaleModeFitCircle, ring_angle(s_alert.walk_min * 60));
+    fill_dot(ctx, m, RING_THICKNESS / 2 + 2, GColorWhite);
+    fill_dot(ctx, m, RING_THICKNESS / 2, COLOR_ALERT);
+  }
+}
+
+// Slim progress bar for screens too short for the ring.
+static void draw_bar(GContext *ctx, GRect bar, const View *v, int secs, GColor accent) {
+  graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
+  graphics_fill_rect(ctx, bar, bar.size.h / 2, GCornersAll);
+#if !defined(PBL_COLOR)
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_draw_round_rect(ctx, bar, bar.size.h / 2);
+#endif
+  if (!v->detail_gone && secs > 0) {
+    int s = secs > RING_SCALE_SECS ? RING_SCALE_SECS : secs;
+    int16_t fw = (int16_t)((int32_t)bar.size.w * s / RING_SCALE_SECS);
+    if (fw < bar.size.h) fw = bar.size.h;
+    graphics_context_set_fill_color(ctx, accent);
+    graphics_fill_rect(ctx, GRect(bar.origin.x, bar.origin.y, fw, bar.size.h), bar.size.h / 2, GCornersAll);
+  }
+}
+
+static void detail_update(Layer *layer, GContext *ctx) {
+  View *v = *(View **)layer_get_data(layer);
+  const Item *it = &v->detail_item;
+  GRect b = layer_get_bounds(layer);
+  const int16_t w = b.size.w;
+  const bool tall = b.size.h >= 190;  // room for the ring (Pebble Time 2)
+  time_t depart = 0;
+  const char *trip;
+  parse_departure_key(it->key, &depart, &trip);
+  int secs = (int)(depart - time(NULL));
+  bool live = it->key[0] == 'L';
+  GColor accent = detail_accent(it);
+
+  graphics_context_set_fill_color(ctx, GColorWhite);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  // Which bus
+  int16_t y = 4;
+  int16_t bw = badge_width(GRect(0, 0, w + ACTION_BAR_WIDTH, 0));
+  draw_badge(ctx, GRect(PAD, y + 4, bw, BADGE_HEIGHT), it, false);
+  int16_t tx = PAD + bw + 6;
+  graphics_context_set_text_color(ctx, GColorBlack);
+  draw_text(ctx, it->title, FONT_KEY_GOTHIC_18_BOLD, GRect(tx, y - 2, w - tx - 2, 22), GTextAlignmentLeft);
+  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+  draw_text(ctx, it->subtitle, FONT_KEY_GOTHIC_14, GRect(tx, y + 18, w - tx - 2, 18), GTextAlignmentLeft);
+  y += 40;
+
+  // The number: minutes, "Due", "Gone", or a clock time an hour or more out.
+  char big[12];
+  const char *unit = "min";
+  const char *big_font = FONT_KEY_ROBOTO_BOLD_SUBSET_49;
+  if (v->detail_gone) {
+    copy_str(big, sizeof(big), "Gone");
+    unit = "";
+    big_font = FONT_KEY_GOTHIC_28_BOLD;
+  } else if (secs < 60) {
+    copy_str(big, sizeof(big), "Due");
+    unit = "now";
+    big_font = FONT_KEY_BITHAM_42_BOLD;
+  } else if (secs >= RING_SCALE_SECS) {
+    format_clock(depart, big, sizeof(big));
+    unit = "departs";
+    big_font = FONT_KEY_LECO_32_BOLD_NUMBERS;
+  } else {
+    snprintf(big, sizeof(big), "%d", minutes_left(depart));
+  }
+  GFont big_f = fonts_get_system_font(big_font);
+  GFont unit_f = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GSize big_sz = graphics_text_layout_get_content_size(big, big_f, GRect(0, 0, w, 60),
+                                                       GTextOverflowModeFill, GTextAlignmentCenter);
+  GColor big_color = v->detail_gone ? COLOR_SECONDARY : GColorBlack;
+
+  if (tall) {
+    // Ring with the number and unit centered inside it.
+    int16_t d = b.size.h - y - 48;  // leave room for the status lines below
+    if (d > w - 2 * PAD) d = w - 2 * PAD;
+    GRect ring = GRect((w - d) / 2, y, d, d);
+    draw_ring(ctx, ring, v, secs, accent);
+    GPoint c = grect_center_point(&ring);
+    int16_t block = big_sz.h + (unit[0] ? 18 : 0);
+    int16_t top = c.y - block / 2 - 6;
+    graphics_context_set_text_color(ctx, big_color);
+    graphics_draw_text(ctx, big, big_f, GRect(ring.origin.x, top, d, big_sz.h + 8),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    if (unit[0]) {
+      graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+      draw_text(ctx, unit, FONT_KEY_GOTHIC_18_BOLD, GRect(ring.origin.x, top + big_sz.h + 2, d, 22),
+                GTextAlignmentCenter);
+    }
+    y += d + 4;
+  } else {
+    // Number with the unit beside it, then a progress bar.
+    int16_t unit_w = unit[0] ? graphics_text_layout_get_content_size(unit, unit_f, GRect(0, 0, w, 30),
+                                                                     GTextOverflowModeFill, GTextAlignmentLeft).w + 4 : 0;
+    int16_t bx = (w - big_sz.w - unit_w) / 2;
+    graphics_context_set_text_color(ctx, big_color);
+    graphics_draw_text(ctx, big, big_f, GRect(bx, y - 6, big_sz.w + 2, 56),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (unit[0]) {
+      graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+      graphics_draw_text(ctx, unit, unit_f, GRect(bx + big_sz.w + 4, y + 20, unit_w, 24),
+                         GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    }
+    y += 48;
+    draw_bar(ctx, GRect(PAD + 4, y, w - 2 * PAD - 8, 6), v, secs, accent);
+    y += 10;
+  }
+
+  // Live or scheduled, and the departure time
+  char clock[8], line[32];
+  format_clock(depart, clock, sizeof(clock));
+  if (v->detail_gone) {
+    snprintf(line, sizeof(line), "Left at %s", clock);
+  } else if (secs >= RING_SCALE_SECS) {
+    snprintf(line, sizeof(line), "%s · in %d min", live ? "Live" : "Scheduled", secs / 60);
+  } else {
+    snprintf(line, sizeof(line), "%s · %s", live ? "Live" : "Scheduled", clock);
+  }
+  GFont line_f = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  int16_t line_w = graphics_text_layout_get_content_size(line, line_f, GRect(0, 0, w, 22),
+                                                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
+  int16_t icon_w = live && !v->detail_gone ? LIVE_ICON_SIZE + 4 : 0;
+  int16_t lx = (w - line_w - icon_w) / 2;
+  if (lx < 2) lx = 2;
+  if (icon_w) {
+    tint_icon(s_live_icon, COLOR_HIGHLIGHT);
+    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    graphics_draw_bitmap_in_rect(ctx, s_live_icon, GRect(lx, y + 4, LIVE_ICON_SIZE, LIVE_ICON_SIZE));
+  }
+  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+  graphics_draw_text(ctx, line, line_f, GRect(lx + icon_w, y, w - lx - icon_w, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  y += 20;
+
+  // Leave alert, if one is set for this bus
+  if (s_alert.active && !v->detail_gone && alert_matches(atoi(v->stop_id), v->detail_trip)) {
+    char buzz[24], at[8];
+    format_clock(alert_leave_time(), at, sizeof(at));
+    snprintf(buzz, sizeof(buzz), "Buzz at %s", at);
+    graphics_context_set_text_color(ctx, COLOR_ALERT);
+    draw_text(ctx, buzz, FONT_KEY_GOTHIC_18_BOLD, GRect(0, y, w, 22), GTextAlignmentCenter);
+  }
+}
+
+static void detail_second(void *data) {
+  View *v = data;
+  v->second_timer = app_timer_register(1000, detail_second, v);
+  layer_mark_dirty(v->canvas);
+}
+
+static void detail_step(View *v, int delta) {
+  int i = detail_index(v);
+  int j = i + delta;
+  if (i < 0 || j < 0 || j >= v->count) {
+    return;
+  }
+  time_t depart;
+  const char *trip;
+  if (parse_departure_key(v->items[j].key, &depart, &trip)) {
+    copy_str(v->detail_trip, TRIP_LEN, trip);
+    v->detail_item = v->items[j];
+    v->detail_gone = false;
+    layer_mark_dirty(v->canvas);
+  }
+}
+
+static void detail_up(ClickRecognizerRef r, void *ctx) { detail_step(top_view(), -1); }
+static void detail_down(ClickRecognizerRef r, void *ctx) { detail_step(top_view(), 1); }
+
+static void detail_select(ClickRecognizerRef r, void *ctx) {
+  View *v = top_view();
+  if (v && !v->detail_gone) {
+    alert_editor_open(v, &v->detail_item);
+  }
+}
+
+static void detail_refresh(ClickRecognizerRef r, void *ctx) {
+  View *v = top_view();
+  if (v) {
+    vibes_short_pulse();
+    view_request(v);
+  }
+}
+
+static void detail_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_UP, detail_up);
+  window_single_click_subscribe(BUTTON_ID_DOWN, detail_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, detail_select);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 600, detail_refresh, NULL);
+}
+
+#if defined(PBL_TOUCH)
+// Touch on the departure screen (the system touch bridge only covers menus):
+//   tap the action bar's icons, swipe up/down for the next/previous bus, swipe right to go back.
+static void detail_tap(const Recognizer *recognizer, RecognizerEvent event) {
+  View *v = top_view();
+  if (event != RecognizerEvent_Completed || !v || !v->detail) {
+    return;
+  }
+  GPoint p = tap_recognizer_get_tap_point(recognizer);
+  GRect b = layer_get_bounds(window_get_root_layer(v->window));
+  if (p.x < b.size.w - ACTION_BAR_WIDTH) {
+    return;  // only the action bar's icons are buttons
+  }
+  int third = p.y * 3 / b.size.h;
+  if (third == 0) {
+    detail_step(v, -1);
+  } else if (third == 1) {
+    detail_select(NULL, NULL);
+  } else {
+    detail_step(v, 1);
+  }
+}
+
+static void detail_swipe(const Recognizer *recognizer, RecognizerEvent event) {
+  View *v = top_view();
+  if (event != RecognizerEvent_Completed || !v || !v->detail) {
+    return;
+  }
+  switch (swipe_recognizer_get_direction(recognizer)) {
+    case SwipeDirection_Up: detail_step(v, 1); break;     // content moves up: next bus
+    case SwipeDirection_Down: detail_step(v, -1); break;
+    case SwipeDirection_Right: window_stack_pop(true); break;
+    default: break;
+  }
+}
+#endif
+
+static void detail_load(View *v, Layer *root, GRect bounds) {
+  const int16_t w = bounds.size.w - ACTION_BAR_WIDTH;
+  v->action_bar = action_bar_layer_create();
+  action_bar_layer_set_background_color(v->action_bar, COLOR_BAR);
+  tint_icon(s_action_up, GColorWhite);
+  tint_icon(s_action_bell, GColorWhite);
+  tint_icon(s_action_down, GColorWhite);
+  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_UP, s_action_up);
+  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_SELECT, s_action_bell);
+  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_DOWN, s_action_down);
+  action_bar_layer_set_click_config_provider(v->action_bar, detail_click_config);
+
+  layer_set_frame(v->title_bar, GRect(0, 0, w, TITLE_BAR_HEIGHT));
+  v->canvas = layer_create_with_data(GRect(0, TITLE_BAR_HEIGHT, w, bounds.size.h - TITLE_BAR_HEIGHT), sizeof(View *));
+  *(View **)layer_get_data(v->canvas) = v;
+  layer_set_update_proc(v->canvas, detail_update);
+  layer_add_child(root, v->canvas);
+  action_bar_layer_add_to_window(v->action_bar, v->window);
+  v->second_timer = app_timer_register(1000, detail_second, v);
+
+#if defined(PBL_TOUCH)
+  // This screen handles its own gestures; the window owns (and frees) its recognizers.
+  window_set_touch_bridge_disabled(v->window, true);
+  window_attach_recognizer(v->window, tap_recognizer_create(detail_tap, v));
+  window_attach_recognizer(v->window, swipe_recognizer_create(
+      detail_swipe, v, SwipeDirection_Up | SwipeDirection_Down | SwipeDirection_Right));
+#endif
+}
+
+// Opens the departure screen for `it`, starting from the list it was picked from.
+static void push_detail(View *from, const Item *it) {
+  time_t depart;
+  const char *trip;
+  if (!parse_departure_key(it->key, &depart, &trip)) {
+    return;
+  }
+  View *v = calloc(1, sizeof(View));
+  if (!v) {
+    return;
+  }
+  v->request = REQ_DEPARTURES;
+  v->detail = true;
+  copy_str(v->header, TITLE_LEN, from->alert_banner ? s_alert.stop_name : from->header);
+  copy_str(v->stop_id, KEY_LEN, from->stop_id);
+  copy_str(v->route, KEY_LEN, from->route);
+  copy_str(v->detail_trip, TRIP_LEN, trip);
+  memcpy(v->items, from->items, sizeof(v->items));
+  v->count = from->count;
+  v->detail_item = *it;
+
+  v->window = window_create();
+  window_set_user_data(v->window, v);
+  window_set_window_handlers(v->window, (WindowHandlers){
+    .load = view_load,
+    .appear = view_appear,
+    .unload = view_unload,
+  });
+  window_stack_push(v->window, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -736,6 +1141,13 @@ static void view_load(Window *window) {
   *(View **)layer_get_data(v->title_bar) = v;
   layer_set_update_proc(v->title_bar, title_bar_update);
   layer_add_child(root, v->title_bar);
+
+  if (v->detail) {
+    detail_load(v, root, bounds);
+    view_request(v);
+    v->timer = app_timer_register(REFRESH_MS, refresh_timer, v);
+    return;
+  }
 
   v->menu = menu_layer_create(GRect(0, TITLE_BAR_HEIGHT, bounds.size.w, bounds.size.h - TITLE_BAR_HEIGHT));
   menu_layer_set_callbacks(v->menu, v, (MenuLayerCallbacks){
@@ -794,7 +1206,18 @@ static void view_unload(Window *window) {
   if (v->timer) {
     app_timer_cancel(v->timer);
   }
-  menu_layer_destroy(v->menu);
+  if (v->second_timer) {
+    app_timer_cancel(v->second_timer);
+  }
+  if (v->menu) {
+    menu_layer_destroy(v->menu);
+  }
+  if (v->action_bar) {
+    action_bar_layer_destroy(v->action_bar);
+  }
+  if (v->canvas) {
+    layer_destroy(v->canvas);
+  }
   layer_destroy(v->title_bar);
   window_destroy(window);
   free(v);
@@ -953,6 +1376,54 @@ static void editor_click_config(void *ctx) {
   window_long_click_subscribe(BUTTON_ID_SELECT, 600, editor_cancel, NULL);
 }
 
+#if defined(PBL_TOUCH)
+// Touch on the leave-alert editor: tap the action bar's icons, drag up/down to change the walk
+// time, swipe right to close without setting anything.
+#define EDITOR_DRAG_PX_PER_MIN 12
+static int s_drag_base;
+
+static void editor_tap(const Recognizer *recognizer, RecognizerEvent event) {
+  if (event != RecognizerEvent_Completed || !s_editor) {
+    return;
+  }
+  GPoint p = tap_recognizer_get_tap_point(recognizer);
+  GRect b = layer_get_bounds(window_get_root_layer(s_editor->window));
+  if (p.x < b.size.w - ACTION_BAR_WIDTH) {
+    return;
+  }
+  int third = p.y * 3 / b.size.h;
+  if (third == 0) {
+    editor_change(1);
+  } else if (third == 1) {
+    editor_select(NULL, NULL);
+  } else {
+    editor_change(-1);
+  }
+}
+
+static void editor_drag(const Recognizer *recognizer, RecognizerEvent event) {
+  if (!s_editor) {
+    return;
+  }
+  if (event == RecognizerEvent_Started) {
+    s_drag_base = s_editor->walk_min;
+  } else if (event == RecognizerEvent_Updated) {
+    // Dragging up (negative y) adds minutes.
+    int target = s_drag_base - pan_recognizer_get_delta_since_start(recognizer).y / EDITOR_DRAG_PX_PER_MIN;
+    if (target != s_editor->walk_min) {
+      editor_change(target - s_editor->walk_min);
+    }
+  }
+}
+
+static void editor_swipe(const Recognizer *recognizer, RecognizerEvent event) {
+  if (event == RecognizerEvent_Completed && s_editor &&
+      swipe_recognizer_get_direction(recognizer) == SwipeDirection_Right) {
+    window_stack_remove(s_editor->window, true);
+  }
+}
+#endif
+
 static void editor_load(Window *window) {
   AlertEditor *e = s_editor;
   Layer *root = window_get_root_layer(window);
@@ -972,6 +1443,13 @@ static void editor_load(Window *window) {
   layer_set_update_proc(e->canvas, editor_update);
   layer_add_child(root, e->canvas);
   action_bar_layer_add_to_window(e->action_bar, window);
+
+#if defined(PBL_TOUCH)
+  window_set_touch_bridge_disabled(window, true);
+  window_attach_recognizer(window, tap_recognizer_create(editor_tap, e));
+  window_attach_recognizer(window, pan_recognizer_create(editor_drag, e, PanAxis_Vertical));
+  window_attach_recognizer(window, swipe_recognizer_create(editor_swipe, e, SwipeDirection_Right));
+#endif
 }
 
 static void editor_unload(Window *window) {
@@ -1031,10 +1509,16 @@ int main(void) {
   s_action_up = gbitmap_create_with_resource(RESOURCE_ID_ACTION_UP);
   s_action_check = gbitmap_create_with_resource(RESOURCE_ID_ACTION_CHECK);
   s_action_down = gbitmap_create_with_resource(RESOURCE_ID_ACTION_DOWN);
+  s_action_bell = gbitmap_create_with_resource(RESOURCE_ID_ACTION_BELL);
   tick_timer_service_subscribe(MINUTE_UNIT, minute_tick);
 
   alert_load();
   wakeup_service_subscribe(wakeup_handler);
+#if defined(PBL_TOUCH)
+  // Lists scroll by touch on their own; this adds the system's tap/swipe navigation (when the
+  // user has touch navigation turned on). Custom screens handle their own gestures.
+  app_touch_navigation_enable(true);
+#endif
 
   push_view(REQ_NONE, "Metro Transit", "", "");
   if (launch_reason() == APP_LAUNCH_WAKEUP) {
@@ -1051,4 +1535,5 @@ int main(void) {
   gbitmap_destroy(s_action_up);
   gbitmap_destroy(s_action_check);
   gbitmap_destroy(s_action_down);
+  gbitmap_destroy(s_action_bell);
 }
