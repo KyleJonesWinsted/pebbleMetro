@@ -6,9 +6,10 @@ Usage: python3 tools/logo_icon.py path/to/circlet.png
    from https://www.metrotransit.org/resources/logos/)
 
 Writes resources/images/app_icon_logo.png (color) and app_icon_logo~bw.png (1-bit watches).
-The logo is Metro Transit's trademark; their terms ask for approval to use the circle T on its
-own. Fine for a personally sideloaded app; switch package.json back to images/app_icon.png
-(the original bus icon) before publishing anywhere.
+To use it, point APP_ICON in package.json at images/app_icon_logo.png.
+
+The logo is Metro Transit's trademark, so the generated files are gitignored and the app ships
+with its own icon. Keep the logo to builds you sideload yourself.
 """
 import os
 import sys

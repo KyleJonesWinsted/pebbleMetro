@@ -2,3 +2,6 @@ build/
 .lock-waf*
 __pycache__/
 *.pbw
+
+# Metro Transit logo icon: trademarked, generate locally with tools/logo_icon.py
+resources/images/app_icon_logo*.png

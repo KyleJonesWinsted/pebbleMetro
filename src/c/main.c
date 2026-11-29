@@ -42,9 +42,10 @@ enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 #define OUTBOX_SIZE 128
 #define REFRESH_MS (30 * 1000)
 
-#define TITLE_BAR_HEIGHT 24
+#define TITLE_BAR_HEIGHT PBL_IF_ROUND_ELSE(36, 24)
+#define ROUND_INSET 14  // keeps centered text clear of a round screen's curved edges
 #define ROW_HEIGHT 48
-#define ROW_HEIGHT_MAIN 48
+#define ROW_HEIGHT_MAIN PBL_IF_ROUND_ELSE(52, 48)
 #define ROW_HEIGHT_BADGE 48
 #define ROW_HEIGHT_DEPARTURE 50
 #define ROW_HEIGHT_3LINE 64
@@ -466,13 +467,28 @@ static void draw_text(GContext *ctx, const char *text, const char *font_key, GRe
   graphics_draw_text(ctx, text, fonts_get_system_font(font_key), r, GTextOverflowModeTrailingEllipsis, align, NULL);
 }
 
-// Title bar: screen name on the left, the time on the right.
+#if defined(PBL_ROUND)
+// Where a round screen's title goes: centered on the screen, low in the bar where the circle is
+// wider. screen_w is the full display width even when the layer is narrower.
+static GRect round_title_rect(int16_t screen_w, int16_t bar_h) {
+  int16_t tw = screen_w < 200 ? screen_w * 3 / 5 : screen_w / 2;
+  return GRect((screen_w - tw) / 2, bar_h - 23, tw, 22);
+}
+#endif
+
+// Title bar: screen name on the left, the time on the right. Round screens have no room for the
+// clock, so they get only a centered title.
 static void title_bar_update(Layer *layer, GContext *ctx) {
   View *v = *(View **)layer_get_data(layer);
   GRect b = layer_get_bounds(layer);
   graphics_context_set_fill_color(ctx, v->alert_banner ? COLOR_ALERT : COLOR_BAR);
   graphics_fill_rect(ctx, b, 0, GCornerNone);
 
+#if defined(PBL_ROUND)
+  graphics_context_set_text_color(ctx, GColorWhite);
+  draw_text(ctx, v->header, FONT_KEY_GOTHIC_18_BOLD, round_title_rect(b.size.w, b.size.h), GTextAlignmentCenter);
+  return;
+#endif
   char time_str[8];
   clock_copy_time_string(time_str, sizeof(time_str));
   GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
@@ -520,9 +536,90 @@ static int16_t badge_width(GRect cell) {
   return cell.size.w < 180 ? 36 : 44;
 }
 
+#if defined(PBL_ROUND)
+static int16_t text_width(const char *text, const char *font_key, int16_t max_w) {
+  return graphics_text_layout_get_content_size(text, fonts_get_system_font(font_key), GRect(0, 0, max_w, 40),
+                                               GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
+}
+#endif
+
+// The bus a screen is about: badge, title, and a smaller line under them. Rectangular screens
+// put the badge on the left; round ones center the badge + title as a group.
+static void draw_bus_header(GContext *ctx, int16_t w, int16_t y, const Item *it, const char *line) {
+  int16_t bw = badge_width(GRect(0, 0, w + ACTION_BAR_WIDTH, 0));
+#if defined(PBL_ROUND)
+  const int16_t gap = 5, max_title = w - 2 * ROUND_INSET - bw - gap;
+  int16_t tw = text_width(it->title, FONT_KEY_GOTHIC_18_BOLD, max_title);
+  int16_t x = (w - bw - gap - tw) / 2;
+  draw_badge(ctx, GRect(x, y + 4, bw, BADGE_HEIGHT), it, false);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  draw_text(ctx, it->title, FONT_KEY_GOTHIC_18_BOLD, GRect(x + bw + gap, y - 2, tw + 2, 22), GTextAlignmentLeft);
+  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+  draw_text(ctx, line, FONT_KEY_GOTHIC_14, GRect(ROUND_INSET, y + 22, w - 2 * ROUND_INSET, 18), GTextAlignmentCenter);
+#else
+  draw_badge(ctx, GRect(PAD, y + 4, bw, BADGE_HEIGHT), it, false);
+  int16_t tx = PAD + bw + 6;
+  graphics_context_set_text_color(ctx, GColorBlack);
+  draw_text(ctx, it->title, FONT_KEY_GOTHIC_18_BOLD, GRect(tx, y - 2, w - tx - 2, 22), GTextAlignmentLeft);
+  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
+  draw_text(ctx, line, FONT_KEY_GOTHIC_14, GRect(tx, y + 18, w - tx - 2, 18), GTextAlignmentLeft);
+#endif
+}
+
+#if defined(PBL_ROUND)
+// Round list rows: everything centered, so rows above and below the (centered) selection keep
+// their text clear of the curved edges.
+static void round_text_color(GContext *ctx, const Layer *cell, bool secondary) {
+  bool hl = menu_cell_layer_is_highlighted(cell);
+  graphics_context_set_text_color(ctx, hl ? GColorWhite : secondary ? COLOR_SECONDARY : GColorBlack);
+}
+
+// [lead] title on the first line (lead: icon or badge, lead_w wide), subtitle centered below.
+static void round_row(GContext *ctx, const Layer *cell, const Item *it, GBitmap *icon,
+                      const char *subtitle, bool subtitle_bold) {
+  GRect b = layer_get_bounds(cell);
+  bool hl = menu_cell_layer_is_highlighted(cell);
+  bool badge = it->badge[0] != '\0';
+  int16_t lead_w = icon ? 25 : badge ? badge_width(b) : 0;
+  const int16_t gap = lead_w ? 6 : 0;
+  const char *font = icon ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD;
+  int16_t tw = text_width(it->title, font, b.size.w - 2 * ROUND_INSET - lead_w - gap);
+  int16_t x = (b.size.w - lead_w - gap - tw) / 2;
+  if (icon) {
+    tint_icon(icon, hl ? GColorWhite : GColorBlack);
+    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    graphics_draw_bitmap_in_rect(ctx, icon, GRect(x, 3, 25, 25));
+  } else if (badge) {
+    draw_badge(ctx, GRect(x, 3, lead_w, BADGE_HEIGHT), it, hl);
+  }
+  round_text_color(ctx, cell, false);
+  draw_text(ctx, it->title, font, GRect(x + lead_w + gap, icon ? -3 : -1, tw + 2, 30), GTextAlignmentLeft);
+  round_text_color(ctx, cell, !subtitle_bold);
+  draw_text(ctx, subtitle, subtitle_bold ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14,
+            GRect(ROUND_INSET, icon ? 27 : 25, b.size.w - 2 * ROUND_INSET, 18), GTextAlignmentCenter);
+}
+
+static void round_lines(GContext *ctx, const Layer *cell, const char *a, const char *b2, const char *c) {
+  GRect b = layer_get_bounds(cell);
+  const int16_t x = ROUND_INSET, w = b.size.w - 2 * ROUND_INSET;
+  round_text_color(ctx, cell, false);
+  draw_text(ctx, a, FONT_KEY_GOTHIC_24_BOLD, GRect(x, -3, w, 28), GTextAlignmentCenter);
+  round_text_color(ctx, cell, !c);
+  draw_text(ctx, b2, FONT_KEY_GOTHIC_18, GRect(x, 22, w, 22), GTextAlignmentCenter);
+  if (c) {
+    round_text_color(ctx, cell, true);
+    draw_text(ctx, c, FONT_KEY_GOTHIC_18, GRect(x, 40, w, 22), GTextAlignmentCenter);
+  }
+}
+#endif
+
 // Badge on the left, title and subtitle beside it (subtitle_override replaces the subtitle).
 static void draw_badge_row(GContext *ctx, const Layer *cell, const Item *it, int16_t right_reserved,
                            const char *subtitle_override) {
+#if defined(PBL_ROUND)
+  round_row(ctx, cell, it, NULL, subtitle_override ? subtitle_override : it->subtitle, subtitle_override != NULL);
+  return;
+#endif
   GRect b = layer_get_bounds(cell);
   bool hl = menu_cell_layer_is_highlighted(cell);
   int16_t bw = badge_width(b);
@@ -559,7 +656,9 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
     snprintf(buzz, sizeof(buzz), "Buzz at %s", clock);
     override = buzz;
   }
+#if !defined(PBL_ROUND)
   draw_badge_row(ctx, cell, it, time_w, override);
+#endif
 
   int16_t x = b.size.w - PAD - time_w;
   graphics_context_set_text_color(ctx, hl ? GColorWhite : GColorBlack);
@@ -578,6 +677,43 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
       snprintf(computed, sizeof(computed), "%d", mins);
     }
   }
+#if defined(PBL_ROUND)
+  {
+    // [badge] 24 min ((•)   centered, with the destination (or "Buzz at") below
+    char num[12];
+    if (suffix && computed[0]) {
+      copy_str(num, sizeof(num), computed);
+    } else if (suffix) {
+      copy_field(num, sizeof(num), it->detail, suffix - it->detail);
+    } else {
+      copy_str(num, sizeof(num), computed[0] ? computed : it->detail);
+    }
+    const int16_t bw = badge_width(b), gap = 6;
+    int16_t num_w = text_width(num, FONT_KEY_GOTHIC_24_BOLD, b.size.w);
+    int16_t min_w = suffix ? text_width("min", FONT_KEY_GOTHIC_18, 40) + 3 : 0;
+    int16_t icon_w = live && s_live_icon ? LIVE_ICON_SIZE + 4 : 0;
+    int16_t gx = (b.size.w - (bw + gap + num_w + min_w + icon_w)) / 2;
+    draw_badge(ctx, GRect(gx, 4, bw, BADGE_HEIGHT), it, hl);
+    gx += bw + gap;
+    round_text_color(ctx, cell, false);
+    draw_text(ctx, num, FONT_KEY_GOTHIC_24_BOLD, GRect(gx, -2, num_w + 2, 28), GTextAlignmentLeft);
+    gx += num_w;
+    if (suffix) {
+      round_text_color(ctx, cell, true);
+      draw_text(ctx, "min", FONT_KEY_GOTHIC_18, GRect(gx + 3, 4, min_w, 22), GTextAlignmentLeft);
+      gx += min_w;
+    }
+    if (icon_w) {
+      tint_icon(s_live_icon, hl ? GColorWhite : COLOR_HIGHLIGHT);
+      graphics_context_set_compositing_mode(ctx, GCompOpSet);
+      graphics_draw_bitmap_in_rect(ctx, s_live_icon, GRect(gx + 4, 7, LIVE_ICON_SIZE, LIVE_ICON_SIZE));
+    }
+    round_text_color(ctx, cell, !override);
+    draw_text(ctx, override ? override : it->title, override ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14,
+              GRect(ROUND_INSET, 28, b.size.w - 2 * ROUND_INSET, 18), GTextAlignmentCenter);
+    return;
+  }
+#endif
   int16_t icon_y;
   if (suffix) {
     char num[8];
@@ -607,6 +743,10 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
 
 // Title over a gray subtitle (stop lists).
 static void draw_two_lines(GContext *ctx, const Layer *cell, const Item *it) {
+#if defined(PBL_ROUND)
+  round_lines(ctx, cell, it->title, it->subtitle, NULL);
+  return;
+#endif
   GRect b = layer_get_bounds(cell);
   bool hl = menu_cell_layer_is_highlighted(cell);
   const int16_t w = b.size.w - 2 * PAD;
@@ -628,6 +768,10 @@ static void draw_separator(GContext *ctx, const Layer *cell) {
 
 // Title, subtitle and detail on three lines.
 static void draw_three_lines(GContext *ctx, const Layer *cell, const Item *it) {
+#if defined(PBL_ROUND)
+  round_lines(ctx, cell, it->title, it->subtitle, it->detail);
+  return;
+#endif
   GRect b = layer_get_bounds(cell);
   bool hl = menu_cell_layer_is_highlighted(cell);
   const int16_t w = b.size.w - 2 * PAD;
@@ -685,8 +829,12 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *dat
                     : req == REQ_FAV_ROUTES ? s_main_icons[1]
                     : req == REQ_FAV_STOPS ? s_main_icons[2]
                     : s_main_icons[0];
+#if defined(PBL_ROUND)
+      round_row(ctx, cell, it, icon, it->subtitle, false);  // stock round rows drop the icon
+#else
       tint_icon(icon, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
       menu_cell_basic_draw(ctx, cell, it->title, it->subtitle, icon);
+#endif
       break;
     }
     case REQ_DEPARTURES:
@@ -862,15 +1010,9 @@ static void detail_update(Layer *layer, GContext *ctx) {
   graphics_fill_rect(ctx, b, 0, GCornerNone);
 
   // Which bus
-  int16_t y = 4;
-  int16_t bw = badge_width(GRect(0, 0, w + ACTION_BAR_WIDTH, 0));
-  draw_badge(ctx, GRect(PAD, y + 4, bw, BADGE_HEIGHT), it, false);
-  int16_t tx = PAD + bw + 6;
-  graphics_context_set_text_color(ctx, GColorBlack);
-  draw_text(ctx, it->title, FONT_KEY_GOTHIC_18_BOLD, GRect(tx, y - 2, w - tx - 2, 22), GTextAlignmentLeft);
-  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
-  draw_text(ctx, it->subtitle, FONT_KEY_GOTHIC_14, GRect(tx, y + 18, w - tx - 2, 18), GTextAlignmentLeft);
-  y += 40;
+  int16_t y = PBL_IF_ROUND_ELSE(6, 4);
+  draw_bus_header(ctx, w, y, it, it->subtitle);
+  y += PBL_IF_ROUND_ELSE(42, 40);
 
   // The number: minutes, "Due", "Gone", or a clock time an hour or more out.
   char big[12];
@@ -929,7 +1071,8 @@ static void detail_update(Layer *layer, GContext *ctx) {
                          GTextOverflowModeFill, GTextAlignmentLeft, NULL);
     }
     y += 48;
-    draw_bar(ctx, GRect(PAD + 4, y, w - 2 * PAD - 8, 6), v, secs, accent);
+    const int16_t bar_x = PBL_IF_ROUND_ELSE(ROUND_INSET + 6, PAD + 4);
+    draw_bar(ctx, GRect(bar_x, y, w - 2 * bar_x, 6), v, secs, accent);
     y += 10;
   }
 
@@ -1065,7 +1208,9 @@ static void detail_load(View *v, Layer *root, GRect bounds) {
   action_bar_layer_set_icon(v->action_bar, BUTTON_ID_DOWN, s_action_down);
   action_bar_layer_set_click_config_provider(v->action_bar, detail_click_config);
 
+#if !defined(PBL_ROUND)
   layer_set_frame(v->title_bar, GRect(0, 0, w, TITLE_BAR_HEIGHT));
+#endif
   v->canvas = layer_create_with_data(GRect(0, TITLE_BAR_HEIGHT, w, bounds.size.h - TITLE_BAR_HEIGHT), sizeof(View *));
   *(View **)layer_get_data(v->canvas) = v;
   layer_set_update_proc(v->canvas, detail_update);
@@ -1280,22 +1425,18 @@ static void editor_update(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, COLOR_BAR);
   graphics_fill_rect(ctx, GRect(0, 0, w, TITLE_BAR_HEIGHT), 0, GCornerNone);
   graphics_context_set_text_color(ctx, GColorWhite);
-  draw_text(ctx, "Leave alert", FONT_KEY_GOTHIC_18_BOLD, GRect(PAD, -1, w - 2 * PAD, 22), GTextAlignmentLeft);
+  draw_text(ctx, "Leave alert", FONT_KEY_GOTHIC_18_BOLD,
+            PBL_IF_ROUND_ELSE(round_title_rect(w + ACTION_BAR_WIDTH, TITLE_BAR_HEIGHT), GRect(PAD, -1, w - 2 * PAD, 22)),
+            PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
 
   // Which bus: badge, destination, departure time
-  int16_t y = TITLE_BAR_HEIGHT + 5;
-  int16_t bw = badge_width(b);
-  draw_badge(ctx, GRect(PAD, y + 4, bw, BADGE_HEIGHT), &e->item, false);
+  int16_t y = TITLE_BAR_HEIGHT + PBL_IF_ROUND_ELSE(6, 5);
   char depart_clock[8], line[32];
   format_clock(e->depart, depart_clock, sizeof(depart_clock));
   int mins_away = (int)((e->depart - time(NULL) + 30) / 60);
   snprintf(line, sizeof(line), "Departs %s · %d min", depart_clock, mins_away < 0 ? 0 : mins_away);
-  int16_t tx = PAD + bw + 6;
-  graphics_context_set_text_color(ctx, GColorBlack);
-  draw_text(ctx, e->item.title, FONT_KEY_GOTHIC_18_BOLD, GRect(tx, y - 2, w - tx - PAD, 22), GTextAlignmentLeft);
-  graphics_context_set_text_color(ctx, COLOR_SECONDARY);
-  draw_text(ctx, line, FONT_KEY_GOTHIC_14, GRect(tx, y + 18, w - tx - PAD, 18), GTextAlignmentLeft);
-  y += 42;
+  draw_bus_header(ctx, w, y, &e->item, line);
+  y += PBL_IF_ROUND_ELSE(44, 42);
 
   // Walk time
   graphics_context_set_stroke_color(ctx, COLOR_SEPARATOR);
