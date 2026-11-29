@@ -1,0 +1,38 @@
+name: Set up the Pebble SDK
+description: Installs pebble-tool and the Pebble SDK (cached between runs).
+
+inputs:
+  tool-version:
+    description: pebble-tool version
+    default: "5.3.0"
+  sdk-version:
+    description: Pebble SDK version
+    default: "4.44"
+
+runs:
+  using: composite
+  steps:
+    # The SDK install runs npm.
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - uses: astral-sh/setup-uv@v6
+
+    # Python 3.13 because pypkjs doesn't build on newer versions yet.
+    - name: Install pebble-tool
+      shell: bash
+      run: uv tool install --python 3.13 "pebble-tool==${{ inputs.tool-version }}"
+
+    - name: Cache the Pebble SDK
+      id: sdk-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/share/pebble-sdk
+        key: pebble-sdk-${{ inputs.sdk-version }}-tool-${{ inputs.tool-version }}
+
+    # Installing an SDK that's already there fails, so only do it on a cache miss.
+    - name: Install the Pebble SDK
+      if: steps.sdk-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pebble sdk install "${{ inputs.sdk-version }}"

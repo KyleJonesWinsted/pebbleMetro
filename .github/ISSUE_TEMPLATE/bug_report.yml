@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in the app isn't working right
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If departure times look wrong, please check the same stop on
+        [metrotransit.org](https://www.metrotransit.org) first. The app shows what Metro Transit's
+        NexTrip service returns, so some problems are on their end.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: watch
+    attributes:
+      label: Watch
+      options:
+        - Pebble Time 2
+        - Pebble Time / Time Steel
+        - Pebble 2
+        - Pebble Round 2
+        - Pebble Time Round
+        - Emulator
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: phone
+    attributes:
+      label: Phone
+      options:
+        - iPhone
+        - Android
+        - Not sure / doesn't matter
+    validations:
+      required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Shown at the bottom of the app's settings page in the Pebble phone app.
+      placeholder: "0.1.0"
+
+  - type: input
+    id: stop-route
+    attributes:
+      label: Stop number or route
+      description: If the problem is with a specific stop or route. The stop number is on the bus stop sign.
+      placeholder: "Stop 17903, Route 22"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots or logs
+      description: |
+        Optional. A photo of the watch helps with display problems. For logs, run
+        `pebble logs --phone <PHONE_IP>` while reproducing the problem.
+      render: text

@@ -24,6 +24,11 @@ This is an unofficial app. It isn't affiliated with or endorsed by Metro Transit
   is closed
 - Touch support on Pebble Time 2 and Pebble Round 2, plus layouts for round screens
 
+## Installing
+
+Download the `.pbw` from the [latest release](https://github.com/drraccoony/pebbleMetro/releases/latest)
+and open it with the Pebble app on your phone.
+
 ## Building
 
 You need [pebble-tool](https://github.com/coredevices/pebble-tool) and the Pebble SDK.
@@ -80,13 +85,28 @@ The settings page shows the date the current data runs through.
 
 ### Store assets
 
-`store/` holds the listing text, icons, screenshots and banner. To retake the screenshots, run
-this during the day (late at night there aren't enough departures for the countdown shots):
+`store/` holds the listing text, icons, screenshots, the App Store banner and the GitHub social
+preview (`social-preview.png`). To retake the screenshots, run this during the day (late at
+night there aren't enough departures for the countdown shots):
 
 ```sh
 ~/.local/share/uv/tools/pebble-tool/bin/python tools/store_screenshots.py
 ~/.local/share/uv/tools/pebble-tool/bin/python tools/make_banner.py
 ```
+
+### Releasing
+
+1. Bump `version` in `package.json` and `APP_VERSION` in `src/pkjs/index.js`.
+2. Update `store/release-notes.txt`.
+3. Tag and push:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+The release workflow checks that the tag matches `package.json`, runs the tests, builds the app
+and publishes a GitHub release with the `.pbw` attached.
 
 Heads up: `pebble publish` in pebble-tool 5.3.0 makes a release public immediately, even with
 `--is-published` unset.

@@ -1,0 +1,17 @@
+name: Feature idea
+description: Suggest something new for the app
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe the feature and the situation where you'd use it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Sketches, similar apps, or ideas on how it could work on the watch.
