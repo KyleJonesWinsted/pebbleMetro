@@ -26,7 +26,11 @@
         { "type": "bitmap", "name": "ICON_NEARBY", "file": "images/nearby.png", "memoryFormat": "1BitPalette" },
         { "type": "bitmap", "name": "ICON_ROUTES", "file": "images/routes.png", "memoryFormat": "1BitPalette" },
         { "type": "bitmap", "name": "ICON_STOPS", "file": "images/stops.png", "memoryFormat": "1BitPalette" },
-        { "type": "bitmap", "name": "ICON_LIVE", "file": "images/live.png", "memoryFormat": "1BitPalette" }
+        { "type": "bitmap", "name": "ICON_LIVE", "file": "images/live.png", "memoryFormat": "1BitPalette" },
+        { "type": "bitmap", "name": "ICON_BELL", "file": "images/bell.png", "memoryFormat": "1BitPalette" },
+        { "type": "bitmap", "name": "ACTION_UP", "file": "images/action_up.png", "memoryFormat": "1BitPalette" },
+        { "type": "bitmap", "name": "ACTION_CHECK", "file": "images/action_check.png", "memoryFormat": "1BitPalette" },
+        { "type": "bitmap", "name": "ACTION_DOWN", "file": "images/action_down.png", "memoryFormat": "1BitPalette" }
       ]
     }
   }

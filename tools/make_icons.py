@@ -105,10 +105,43 @@ def live(size=16):
     rgba.save(os.path.join(OUT, "live.png"))
 
 
+def save_sized(img, name, size):
+    small = img.resize((size, size), Image.LANCZOS).point(lambda p: 255 if p >= 128 else 0)
+    rgba = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    rgba.putalpha(small)
+    rgba.save(os.path.join(OUT, name))
+
+
+def bell():
+    """Leave-alert bell for the main menu."""
+    img, d = canvas()
+    d.ellipse(s(10.5, 0.5, 14.5, 4.5), fill=255)                       # top knob
+    d.pieslice(s(5, 3, 20, 18), 180, 360, fill=255)                    # dome
+    d.polygon([(x * SS, y * SS) for x, y in [(5, 10.5), (20, 10.5), (21.5, 17), (3.5, 17)]], fill=255)
+    d.rounded_rectangle(s(1.5, 16.5, 23.5, 19.5), radius=1.2 * SS, fill=255)  # rim
+    d.pieslice(s(9, 17.5, 16, 24.5), 0, 180, fill=255)                 # clapper
+    save(img, "bell.png")
+
+
+def action_icons(size=18):
+    """Up / check / down for the leave-alert screen's action bar."""
+    for name, pts in (("action_up.png", [(9, 3), (16, 13), (2, 13)]),
+                      ("action_down.png", [(2, 5), (16, 5), (9, 15)])):
+        img = Image.new("L", (size * SS, size * SS), 0)
+        ImageDraw.Draw(img).polygon([(x * SS, y * SS) for x, y in pts], fill=255)
+        save_sized(img, name, size)
+    img = Image.new("L", (size * SS, size * SS), 0)
+    ImageDraw.Draw(img).line([(x * SS, y * SS) for x, y in [(2.5, 9.5), (7, 14), (15.5, 4)]],
+                             fill=255, width=int(3.2 * SS), joint="curve")
+    save_sized(img, "action_check.png", size)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     pin()
     route()
     bus_stop()
     live()
+    bell()
+    action_icons()
     print("Wrote icons to", OUT)

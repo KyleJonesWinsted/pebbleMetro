@@ -23,7 +23,7 @@ var TYPE_READY = 3;
 
 // --- Bundled data -----------------------------------------------------------
 
-var routes = null;    // [{id, short, label, desc}] in display order
+var routes = null;    // [{id, short, label, desc, color, textColor}] in display order
 var routeById = null; // id -> route
 var headsigns = null; // [{dir, sign}], e.g. {dir: 'SB', sign: 'Mall of America'}
 var stops = null;     // [{id, lat, lon, name, routes: [id], dirs: {routeId: [headsign index]}}]
@@ -37,7 +37,7 @@ function loadData() {
   routeById = {};
   DATA.routes.split('\n').forEach(function (line) {
     var f = line.split('|');
-    var r = { id: f[0], short: f[1], label: f[2], desc: f[3] || '' };
+    var r = { id: f[0], short: f[1], label: f[2], desc: f[3] || '', color: f[4] || '', textColor: f[5] || '' };
     routes.push(r);
     routeById[r.id] = r;
   });
@@ -71,6 +71,24 @@ function loadData() {
     stopById[s.id] = s;
   });
 }
+
+// Short text for a route's colored badge on the watch: "Blue", "2", "755"; long names -> initials.
+function routeBadge(r) {
+  if (r.short.length <= 6) {
+    return r.short;
+  }
+  return r.short.split(/\s+/).map(function (w) { return w.charAt(0); }).join('').slice(0, 3).toUpperCase();
+}
+
+// Badge color for the watch: "RRGGBB" plus 'k' for dark text or 'w' for light text.
+function routeColor(r) {
+  if (!r || !/^[0-9a-f]{6}$/i.test(r.color)) {
+    return '5A5A5Aw';
+  }
+  return r.color.toUpperCase() + (/^0{6}$/.test(r.textColor) ? 'k' : 'w');
+}
+
+var DIRECTIONS = { NB: 'Northbound', SB: 'Southbound', EB: 'Eastbound', WB: 'Westbound' };
 
 // "SB · Mall of America" for each direction this stop is served in on routeId.
 function directionText(stop, routeId) {
@@ -175,8 +193,8 @@ function clean(s) {
   return String(s === undefined || s === null ? '' : s).replace(/[\t\n]/g, ' ');
 }
 
-// Records are [key, title, subtitle, detail?]; stop before overflowing the watch inbox.
-// The optional detail is a third line on the watch.
+// Records are [key, title, subtitle, detail?, badge?, color?]; stop before overflowing the watch
+// inbox. How the watch uses detail/badge/color depends on the screen (see src/c/main.c).
 function buildPayload(records) {
   var out = '';
   for (var i = 0; i < records.length && i < MAX_ITEMS; i++) {
@@ -257,7 +275,7 @@ function handleFavRoutes(seq) {
         var near = nearbyStops(here.lat, here.lon, id, 1)[0];
         sub = near ? 'Nearest stop ' + formatMiles(near.miles) + ' ' + near.dir : 'No stops nearby';
       }
-      return [r.id, r.label, sub];
+      return [r.id, r.label, sub, '', routeBadge(r), routeColor(r)];
     }));
   }, false);
 }
@@ -285,6 +303,7 @@ function handleRouteStops(seq, routeId) {
 }
 
 function handleDepartures(seq, stopId, routeId) {
+  loadData();  // route colors and badges
   var xhr = new XMLHttpRequest();
   xhr.open('GET', NEXTRIP_URL + stopId, true);
   xhr.timeout = 15000;
@@ -310,11 +329,15 @@ function handleDepartures(seq, stopId, routeId) {
       return;
     }
     sendItems(seq, deps.map(function (d) {
-      // departure_text is "5 Min" / "Due" for real-time, a clock time otherwise.
-      var title = (d.route_short_name || d.route_id || '?') + '  ' + (d.departure_text || '');
-      var sub = [d.direction_text, d.description].filter(Boolean).join(' ');
-      // Key 'L' marks a live (GPS-tracked) prediction; the watch draws a signal icon for it.
-      return [d.actual ? 'L' : '', title, sub];
+      var r = routeById && routeById[String(d.route_id)];
+      var badge = r ? routeBadge(r) : String(d.route_short_name || d.route_id || '?');
+      var direction = DIRECTIONS[d.direction_text] || d.direction_text || '';
+      // Key: 'L' (live, GPS-tracked) or 'S' (scheduled), the departure's Unix time, ':', trip id.
+      // The watch draws a signal icon for live times and uses time + trip for leave alerts.
+      // departure_text is "5 Min" / "Due" for live times, a clock time ("12:42") otherwise.
+      var key = (d.actual ? 'L' : 'S') + (d.departure_time || 0) + ':' + (d.trip_id || '');
+      return [key, d.description || direction, direction, d.departure_text || '',
+              badge, routeColor(r)];
     }));
   };
   xhr.onerror = xhr.ontimeout = function () {

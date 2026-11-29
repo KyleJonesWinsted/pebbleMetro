@@ -12,6 +12,10 @@ Metro Transit ─┬─ Nearby ────────────────�
 
 - **Watch (`src/c/main.c`)**: a stack of list screens. Departures refresh every 30 s while open.
   Long-press Select on any list to refresh it now.
+- **Leave alerts**: Select a departure, set your walk time (Up/Down, remembered per stop) and
+  confirm. A wakeup buzzes the watch at departure minus walk time, even if the app is closed,
+  and opens that stop under a red "Leave now!" bar. While the stop's departures are open, the
+  alert follows the bus if it runs early or late. Hold Select on the alert screen to cancel.
 - **Phone (`src/pkjs/index.js`)**: GPS, nearest-stop search over the bundled list, favorites
   (stored in the phone app's localStorage), and live departures from
   `https://svc.metrotransit.org/nextrip/{stop_id}` (no API key).
@@ -25,7 +29,8 @@ Metro Transit ─┬─ Nearby ────────────────�
 Messages: the watch sends `Request` + `Seq` (+ `StopId`/`Route`); the phone answers with the same
 `Seq` and a payload of `\n`-separated records with `\t`-separated fields: key, title, subtitle,
 and an optional detail (a third line, used for direction + distance on route stops). On
-departures the key is `L` for live GPS-tracked times, which get a signal icon.
+departures the key is `<L|S><unix time>:<trip id>` (L = live GPS-tracked, shown with a signal
+icon); the time and trip let leave alerts follow a specific bus.
 Payloads stay under 1800 bytes (watch inbox: 2048).
 
 ## Setup
