@@ -76,6 +76,10 @@ Heads up: `pebble publish` in pebble-tool 5.3.0 makes a release public immediate
 Departure times come from Metro Transit's NexTrip API. Stop and route data come from
 [Metro Transit's GTFS feed](https://svc.metrotransit.org/mtgtfs/gtfs.zip).
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE)
