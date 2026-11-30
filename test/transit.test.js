@@ -183,6 +183,16 @@ test('buildPayload', async (t) => {
     assert.ok(out.split('\n').length < T.MAX_ITEMS);
     assert.ok(!out.endsWith('\n'));
   });
+
+  await t.test('uses smaller limits for aplite', () => {
+    const L = T.APLITE_LIMITS;
+    const short = Array.from({ length: 40 }, (_, i) => [String(i), 'x', 'y']);
+    assert.equal(T.buildPayload(short, L).split('\n').length, L.maxItems);
+    const long = Array.from({ length: L.maxItems }, (_, i) => [String(i), 'Stop · ' + 'é'.repeat(80), 'x']);
+    const out = T.buildPayload(long, L);
+    assert.ok(bytes(out) <= L.budget, String(bytes(out)));
+    assert.ok(out.split('\n').length < L.maxItems);
+  });
 });
 
 test('stopRecord', () => {

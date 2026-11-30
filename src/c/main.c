@@ -30,21 +30,27 @@ enum {
 enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 
 #if defined(PBL_PLATFORM_APLITE)
-// Aplite has 24 KB for code and heap together, and every open screen holds a full list. Longer
-// lists from the phone are cut to this many rows.
-#define MAX_ITEMS 10
+// Aplite has 24 KB for code and heap together, and every open screen holds a full list: shorter
+// lists, shorter fields (they're cut with an ellipsis on its narrow screen anyway) and a smaller
+// inbox. The phone sends aplite less to match (APLITE_LIMITS in src/pkjs/transit.js).
+#define MAX_ITEMS 8
+#define KEY_LEN 24
+#define TITLE_LEN 32
+#define SUBTITLE_LEN 40
+#define DETAIL_LEN 16
+#define INBOX_SIZE 1100
 #else
 #define MAX_ITEMS 16
-#endif
 #define KEY_LEN 28
-#define ROUTE_LEN 12
-#define TRIP_LEN 16
 #define TITLE_LEN 40
 #define SUBTITLE_LEN 56
 #define DETAIL_LEN 32
+#define INBOX_SIZE 2048
+#endif
+#define ROUTE_LEN 12
+#define TRIP_LEN 16
 #define BADGE_LEN 8
 #define STATUS_LEN 96
-#define INBOX_SIZE 2048
 #define OUTBOX_SIZE 128
 #define REFRESH_MS (30 * 1000)
 

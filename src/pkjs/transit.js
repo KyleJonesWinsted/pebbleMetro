@@ -7,6 +7,8 @@ var DATA = require('./stops');
 var MAX_ITEMS = 16;            // watch shows at most this many rows
 var MAX_STOPS = 12;            // nearby / route-stop lists
 var PAYLOAD_BUDGET = 1800;     // bytes; watch inbox is 2048
+// The original Pebble (aplite) has far less memory: shorter lists and a smaller inbox.
+var APLITE_LIMITS = { maxItems: 8, budget: 1000 };   // its inbox is 1100 bytes
 var SEARCH_LIMIT = 30;
 
 // --- Bundled data -----------------------------------------------------------
@@ -152,12 +154,15 @@ function clean(s) {
 
 // Records are [key, title, subtitle, detail?, badge?, color?]; stop before overflowing the watch
 // inbox. How the watch uses detail/badge/color depends on the screen (see src/c/main.c).
-function buildPayload(records) {
+// limits: {maxItems, budget} for watches smaller than the default (APLITE_LIMITS).
+function buildPayload(records, limits) {
+  var maxItems = limits ? limits.maxItems : MAX_ITEMS;
+  var budget = limits ? limits.budget : PAYLOAD_BUDGET;
   var out = '';
-  for (var i = 0; i < records.length && i < MAX_ITEMS; i++) {
+  for (var i = 0; i < records.length && i < maxItems; i++) {
     var line = records[i].map(clean).join('\t');
     var next = out ? out + '\n' + line : line;
-    if (unescape(encodeURIComponent(next)).length > PAYLOAD_BUDGET) {
+    if (unescape(encodeURIComponent(next)).length > budget) {
       break;
     }
     out = next;
@@ -254,6 +259,7 @@ function cleanFavorites(f) {
 module.exports = {
   MAX_ITEMS: MAX_ITEMS,
   PAYLOAD_BUDGET: PAYLOAD_BUDGET,
+  APLITE_LIMITS: APLITE_LIMITS,
   load: load,
   routeBadge: routeBadge,
   routeColor: routeColor,

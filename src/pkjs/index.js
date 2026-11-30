@@ -85,8 +85,14 @@ function send(msg) {
   });
 }
 
+// The original Pebble gets shorter lists (see APLITE_LIMITS in transit.js).
+function watchLimits() {
+  var info = Pebble.getActiveWatchInfo ? Pebble.getActiveWatchInfo() : null;
+  return info && info.platform === 'aplite' ? T.APLITE_LIMITS : null;
+}
+
 function sendItems(seq, records) {
-  send({ Type: TYPE_ITEMS, Seq: seq, Payload: T.buildPayload(records) });
+  send({ Type: TYPE_ITEMS, Seq: seq, Payload: T.buildPayload(records, watchLimits()) });
 }
 
 function sendError(seq, text) {
