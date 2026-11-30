@@ -51,6 +51,13 @@ enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 #define TRIP_LEN 16
 #define BADGE_LEN 8
 #define STATUS_LEN 96
+// Aplite: a list screen covered by another one frees its rows and fetches them again when it's
+// back on top, so only the visible screen holds a list.
+#if defined(PBL_PLATFORM_APLITE)
+#define DROP_HIDDEN_LISTS 1
+#else
+#define DROP_HIDDEN_LISTS 0
+#endif
 #define OUTBOX_SIZE 128
 #define REFRESH_MS (30 * 1000)
 
@@ -97,8 +104,14 @@ typedef struct {
   Layer *title_bar;
   MenuLayer *menu;
   AppTimer *timer;
-  Item items[MAX_ITEMS];
+  AppTimer *retry_timer;  // resends a request that found the outbox busy
+  int retries;
+  Item *items;            // `count` rows on the heap (NULL when there are none)
   int count;
+#if DROP_HIDDEN_LISTS
+  bool dropped;           // rows freed while covered: fetch them again on appear
+  int16_t restore_row;    // selected row to go back to once they're in, or -1
+#endif
   char header[TITLE_LEN];
   char status[STATUS_LEN];  // shown in place of the list when count == 0
   bool alert_banner;        // opened by a firing leave alert: red "Leave now!" title bar
@@ -145,6 +158,7 @@ static View *push_view(int request, const char *header, const char *stop_id, con
 static void push_detail(View *from, const Item *it);
 static void view_load(Window *window);
 static void view_appear(Window *window);
+static void view_disappear(Window *window);
 static void view_unload(Window *window);
 static void alert_editor_open(View *from, const Item *it);
 
@@ -195,8 +209,27 @@ static void parse_color(const char *s, size_t len, Item *it) {
 #endif
 }
 
-// Parses '\n'/'\t' records (see protocol above) into items.
-static int parse_items(const char *payload, Item *items) {
+// Replaces a view's rows (taking ownership of `items`).
+static void view_set_items(View *v, Item *items, int count) {
+  free(v->items);
+  v->items = items;
+  v->count = items ? count : 0;
+}
+
+// Parses '\n'/'\t' records (see protocol above) into a new array of *count items. Returns NULL
+// when there are none, or no memory for them.
+static Item *parse_items(const char *payload, int *count) {
+  int lines = 0;
+  for (const char *q = payload; *q && lines < MAX_ITEMS; lines++) {
+    const char *nl = strchr(q, '\n');
+    q = nl ? nl + 1 : q + strlen(q);
+  }
+  *count = 0;
+  Item *items = lines ? calloc(lines, sizeof(Item)) : NULL;
+  if (!items) {
+    return NULL;
+  }
+
   int n = 0;
   const char *p = payload;
   while (*p && n < MAX_ITEMS) {
@@ -230,7 +263,8 @@ static int parse_items(const char *payload, Item *items) {
 
     p = *line_end ? line_end + 1 : line_end;
   }
-  return n;
+  *count = n;
+  return items;
 }
 
 static View *top_view(void) {
@@ -385,6 +419,19 @@ static void view_reload(View *v) {
 // ---------------------------------------------------------------------------
 // Phone communication
 // ---------------------------------------------------------------------------
+#define RETRY_MS 500
+#define MAX_RETRIES 6
+
+static void view_request(View *v);
+
+static void retry_request(void *data) {
+  View *v = data;
+  v->retry_timer = NULL;
+  if (top_view() == v) {
+    view_request(v);
+  }
+}
+
 static void view_request(View *v) {
   if (v->request == REQ_NONE) {
     return;
@@ -397,8 +444,15 @@ static void view_request(View *v) {
 
   DictionaryIterator *iter;
   if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
-    return;  // busy or JS not running yet; TYPE_READY / the next refresh will retry
+    // Busy (e.g. a screen that was on top a moment ago is still sending) or JS isn't running
+    // yet: try again shortly, then leave it to TYPE_READY and the next refresh.
+    if (!v->retry_timer && v->retries < MAX_RETRIES) {
+      v->retries++;
+      v->retry_timer = app_timer_register(RETRY_MS, retry_request, v);
+    }
+    return;
   }
+  v->retries = 0;
   dict_write_int32(iter, MESSAGE_KEY_Request, v->request);
   dict_write_int32(iter, MESSAGE_KEY_Seq, v->seq);
   if (v->stop_id[0]) {
@@ -436,16 +490,27 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   const char *payload = payload_t ? payload_t->value->cstring : "";
 
   if (type_t->value->int32 == TYPE_ITEMS) {
-    v->count = parse_items(payload, v->items);
+    view_set_items(v, NULL, 0);  // free the old rows first: Aplite may not fit both lists
+    int n;
+    Item *items = parse_items(payload, &n);
+    view_set_items(v, items, n);
     if (v->count == 0) {
-      copy_str(v->status, STATUS_LEN, "Nothing here");
+      copy_str(v->status, STATUS_LEN, payload[0] ? "Not enough memory" : "Nothing here");
     }
     if (v->request == REQ_DEPARTURES) {
       view_reload(v);  // so a row scrolled to below exists
       alert_track(v);
     }
+#if DROP_HIDDEN_LISTS
+    if (v->restore_row >= 0 && v->menu && v->count > 0) {
+      view_reload(v);
+      int16_t row = v->restore_row < v->count ? v->restore_row : v->count - 1;
+      menu_layer_set_selected_index(v->menu, (MenuIndex){0, row}, MenuRowAlignCenter, false);
+    }
+    v->restore_row = -1;
+#endif
   } else {
-    v->count = 0;
+    view_set_items(v, NULL, 0);
     copy_str(v->status, STATUS_LEN, payload);
   }
   view_reload(v);
@@ -1330,15 +1395,30 @@ static void push_detail(View *from, const Item *it) {
   copy_str(v->stop_id, KEY_LEN, from->stop_id);
   copy_str(v->route, KEY_LEN, from->route);
   copy_str(v->detail_trip, TRIP_LEN, trip);
-  memcpy(v->items, from->items, sizeof(v->items));
-  v->count = from->count;
   v->detail_item = *it;
+#if DROP_HIDDEN_LISTS
+  // The list screen would drop its rows once covered anyway: take them instead of copying.
+  v->restore_row = -1;
+  if (from->menu && from->count > 0) {
+    from->restore_row = menu_layer_get_selected_index(from->menu).row;
+  }
+  view_set_items(v, from->items, from->count);
+  from->items = NULL;
+  from->count = 0;
+#else
+  Item *items = from->count ? malloc(from->count * sizeof(Item)) : NULL;
+  if (items) {
+    memcpy(items, from->items, from->count * sizeof(Item));
+  }
+  view_set_items(v, items, from->count);
+#endif
 
   v->window = window_create();
   window_set_user_data(v->window, v);
   window_set_window_handlers(v->window, (WindowHandlers){
     .load = view_load,
     .appear = view_appear,
+    .disappear = view_disappear,
     .unload = view_unload,
   });
   window_stack_push(v->window, true);
@@ -1406,22 +1486,26 @@ static void main_items_build(View *v) {
     {REQ_FAV_ROUTES, "Fav Routes", "Your saved routes"},
     {REQ_FAV_STOPS, "Fav Stops", "Your saved stops"},
   };
-  memset(v->items, 0, sizeof(v->items));
+  view_set_items(v, NULL, 0);
+  Item *items = calloc(ARRAY_LENGTH(main_items) + 1, sizeof(Item));
+  if (!items) {
+    return;
+  }
   int n = 0;
   for (unsigned i = 0; i < ARRAY_LENGTH(main_items); i++, n++) {
-    snprintf(v->items[n].key, KEY_LEN, "%d", main_items[i].req);
-    copy_str(v->items[n].title, TITLE_LEN, main_items[i].title);
-    copy_str(v->items[n].subtitle, SUBTITLE_LEN, main_items[i].subtitle);
+    snprintf(items[n].key, KEY_LEN, "%d", main_items[i].req);
+    copy_str(items[n].title, TITLE_LEN, main_items[i].title);
+    copy_str(items[n].subtitle, SUBTITLE_LEN, main_items[i].subtitle);
   }
   if (s_alert.active) {
     char clock[8];
     format_clock(alert_leave_time(), clock, sizeof(clock));
-    snprintf(v->items[n].key, KEY_LEN, "%d", REQ_ALERT);
-    copy_str(v->items[n].title, TITLE_LEN, "Leave alert");
-    snprintf(v->items[n].subtitle, SUBTITLE_LEN, "%s \u00b7 buzz at %s", s_alert.badge, clock);
+    snprintf(items[n].key, KEY_LEN, "%d", REQ_ALERT);
+    copy_str(items[n].title, TITLE_LEN, "Leave alert");
+    snprintf(items[n].subtitle, SUBTITLE_LEN, "%s \u00b7 buzz at %s", s_alert.badge, clock);
     n++;
   }
-  v->count = n;
+  view_set_items(v, items, n);
 }
 
 static void view_appear(Window *window) {
@@ -1429,13 +1513,37 @@ static void view_appear(Window *window) {
   if (v->request == REQ_NONE) {
     main_items_build(v);  // the alert row may have come or gone
   }
+#if DROP_HIDDEN_LISTS
+  if (v->dropped) {
+    v->dropped = false;
+    view_request(v);  // shows "Loading..." until the rows are back
+  }
+#endif
   view_reload(v);  // also refreshes "Buzz at" on departures
+}
+
+// Covered by another screen (or being closed).
+static void view_disappear(Window *window) {
+#if DROP_HIDDEN_LISTS
+  View *v = window_get_user_data(window);
+  if (v->request == REQ_NONE) {
+    return;  // the main menu's few rows are rebuilt on appear anyway
+  }
+  if (v->menu && v->count > 0) {
+    v->restore_row = menu_layer_get_selected_index(v->menu).row;
+  }
+  view_set_items(v, NULL, 0);
+  v->dropped = true;
+#endif
 }
 
 static void view_unload(Window *window) {
   View *v = window_get_user_data(window);
   if (v->timer) {
     app_timer_cancel(v->timer);
+  }
+  if (v->retry_timer) {
+    app_timer_cancel(v->retry_timer);
   }
   if (v->second_timer) {
     app_timer_cancel(v->second_timer);
@@ -1454,6 +1562,7 @@ static void view_unload(Window *window) {
   }
   layer_destroy(v->title_bar);
   window_destroy(window);
+  free(v->items);
   free(v);
 }
 
@@ -1464,6 +1573,9 @@ static View *push_view(int request, const char *header, const char *stop_id, con
     return NULL;
   }
   v->request = request;
+#if DROP_HIDDEN_LISTS
+  v->restore_row = -1;
+#endif
   copy_str(v->header, TITLE_LEN, header);
   copy_str(v->stop_id, KEY_LEN, stop_id);
   copy_str(v->route, KEY_LEN, route);
@@ -1477,6 +1589,7 @@ static View *push_view(int request, const char *header, const char *stop_id, con
   window_set_window_handlers(v->window, (WindowHandlers){
     .load = view_load,
     .appear = view_appear,
+    .disappear = view_disappear,
     .unload = view_unload,
   });
   window_stack_push(v->window, true);

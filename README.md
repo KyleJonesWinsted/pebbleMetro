@@ -24,7 +24,8 @@ This is an unofficial app. It isn't affiliated with or endorsed by Metro Transit
 - Leave alerts: set your walk time and the watch buzzes when it's time to go, even if the app
   is closed
 - Touch support on Pebble Time 2 and Pebble Round 2, plus layouts for round screens
-- On the original Pebble, lists show up to 8 rows to fit its smaller memory
+- On the original Pebble, lists show up to 8 rows and reload when you go back to them, to fit
+  its smaller memory
 
 ## Installing
 
