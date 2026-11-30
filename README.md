@@ -5,7 +5,7 @@
 [![CI](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml/badge.svg)](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Pebble SDK 4.44](https://img.shields.io/badge/Pebble_SDK-4.44-orange.svg)
-![Platforms](https://img.shields.io/badge/platforms-emery_%7C_basalt_%7C_diorite_%7C_gabbro_%7C_chalk-lightgrey.svg)
+![Platforms](https://img.shields.io/badge/platforms-aplite_%7C_emery_%7C_basalt_%7C_diorite_%7C_gabbro_%7C_chalk-lightgrey.svg)
 
 A Pebble watchapp for Metro Transit in Minneapolis–St. Paul. It shows the stops near you and
 live departure times, and can buzz you when it's time to leave for your bus.

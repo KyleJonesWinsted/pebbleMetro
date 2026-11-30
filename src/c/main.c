@@ -29,7 +29,18 @@ enum {
 };
 enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 
+#if defined(PBL_PLATFORM_APLITE)
+// Aplite apps get about 24 KB for code and heap together. Lists are shorter (the phone side
+// caps them to match, see index.js), and only the screen on top keeps its list in memory: a
+// covered screen frees it and fetches it again when it comes back (view_disappear).
+#define MAX_ITEMS 8
+#define INBOX_SIZE 1152
+#define DROP_HIDDEN_LISTS 1
+#else
 #define MAX_ITEMS 16
+#define INBOX_SIZE 2048
+#define DROP_HIDDEN_LISTS 0
+#endif
 #define KEY_LEN 28
 #define ROUTE_LEN 12
 #define TRIP_LEN 16
@@ -38,7 +49,6 @@ enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 #define DETAIL_LEN 32
 #define BADGE_LEN 8
 #define STATUS_LEN 96
-#define INBOX_SIZE 2048
 #define OUTBOX_SIZE 128
 #define REFRESH_MS (30 * 1000)
 
@@ -85,8 +95,11 @@ typedef struct {
   Layer *title_bar;
   MenuLayer *menu;
   AppTimer *timer;
-  Item items[MAX_ITEMS];
-  int count;
+  Item *items;            // MAX_ITEMS rows, allocated on appear; NULL while dropped (Aplite)
+  int count;              // 0 whenever items is NULL
+  bool list_dropped;      // items were freed while covered: fetch again on appear
+  uint16_t restore_row;   // selected row when the list was dropped
+  bool send_pending;      // the outbox was busy: send this screen's request once it's free
   char header[TITLE_LEN];
   char status[STATUS_LEN];  // shown in place of the list when count == 0
   bool alert_banner;        // opened by a firing leave alert: red "Leave now!" title bar
@@ -119,6 +132,7 @@ typedef struct {
 } LeaveAlert;
 
 static int32_t s_next_seq = 1;
+static Window *s_main_window;
 
 // Main-menu icons (nearby, routes, stops, alert bell). 1-bit palettized: recolored to match the
 // row's text.
@@ -132,6 +146,7 @@ static View *push_view(int request, const char *header, const char *stop_id, con
 static void push_detail(View *from, const Item *it);
 static void view_load(Window *window);
 static void view_appear(Window *window);
+static void view_disappear(Window *window);
 static void view_unload(Window *window);
 static void alert_editor_open(View *from, const Item *it);
 
@@ -220,6 +235,17 @@ static int parse_items(const char *payload, Item *items) {
   return n;
 }
 
+// Allocates the screen's list if it has none (see DROP_HIDDEN_LISTS). False when out of memory.
+static bool view_ensure_items(View *v) {
+  if (!v->items) {
+    v->items = calloc(MAX_ITEMS, sizeof(Item));
+    if (!v->items) {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Out of memory for list");
+    }
+  }
+  return v->items != NULL;
+}
+
 static View *top_view(void) {
   Window *w = window_stack_get_top_window();
   return w ? window_get_user_data(w) : NULL;
@@ -294,6 +320,14 @@ static void alert_fire(void) {
   wakeup_cancel_all();
   s_alert.active = false;
   alert_save();
+#if DROP_HIDDEN_LISTS
+  // Aplite: open "Leave now!" straight over the main menu. Closing the screens in between
+  // (and the alert editor, if open) leaves one free block big enough for its list.
+  Window *w;
+  while (s_main_window && (w = window_stack_get_top_window()) && w != s_main_window) {
+    window_stack_remove(w, false);
+  }
+#endif
   char stop_id[12];
   snprintf(stop_id, sizeof(stop_id), "%ld", (long)s_alert.stop_id);
   View *v = push_view(REQ_DEPARTURES, "Leave now!", stop_id, s_alert.route);
@@ -383,8 +417,9 @@ static void view_request(View *v) {
   }
 
   DictionaryIterator *iter;
-  if (app_message_outbox_begin(&iter) != APP_MSG_OK) {
-    return;  // busy or JS not running yet; TYPE_READY / the next refresh will retry
+  v->send_pending = app_message_outbox_begin(&iter) != APP_MSG_OK;
+  if (v->send_pending) {
+    return;  // busy or JS not running yet; outbox_done / TYPE_READY / the next refresh retry
   }
   dict_write_int32(iter, MESSAGE_KEY_Request, v->request);
   dict_write_int32(iter, MESSAGE_KEY_Seq, v->seq);
@@ -423,6 +458,11 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   const char *payload = payload_t ? payload_t->value->cstring : "";
 
   if (type_t->value->int32 == TYPE_ITEMS) {
+    // Normally allocated on appear; retried here in case the screen below still held its list
+    // then (a "Leave now!" screen opened in the middle of a transition).
+    if (!view_ensure_items(v)) {
+      return;  // the next refresh will try again
+    }
     v->count = parse_items(payload, v->items);
     if (v->count == 0) {
       copy_str(v->status, STATUS_LEN, "Nothing here");
@@ -436,10 +476,29 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
     copy_str(v->status, STATUS_LEN, payload);
   }
   view_reload(v);
+  if (v->restore_row && v->menu && v->count > 0) {
+    // Back on a screen whose list was dropped: select the row the user had left from.
+    uint16_t row = v->restore_row < v->count ? v->restore_row : v->count - 1;
+    menu_layer_set_selected_index(v->menu, (MenuIndex){0, row}, MenuRowAlignCenter, false);
+    v->restore_row = 0;
+  }
+}
+
+// The outbox is free again: send a request that found it busy (e.g. a screen opened while the
+// one below was still asking for its list).
+static void outbox_sent(DictionaryIterator *iter, void *context) {
+  View *v = top_view();
+  if (v && v->send_pending) {
+    view_request(v);
+  }
 }
 
 static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, void *context) {
   View *v = top_view();
+  if (v && v->send_pending) {
+    view_request(v);  // the failed message was another screen's
+    return;
+  }
   if (v && v->request != REQ_NONE && v->count == 0) {
     copy_str(v->status, STATUS_LEN, "Can't reach phone. Long-press Select to retry.");
     view_reload(v);
@@ -1244,15 +1303,27 @@ static void push_detail(View *from, const Item *it) {
   copy_str(v->stop_id, KEY_LEN, from->stop_id);
   copy_str(v->route, KEY_LEN, from->route);
   copy_str(v->detail_trip, TRIP_LEN, trip);
-  memcpy(v->items, from->items, sizeof(v->items));
-  v->count = from->count;
   v->detail_item = *it;
+#if DROP_HIDDEN_LISTS
+  // The list is about to be dropped from `from` anyway: hand it over instead of copying.
+  v->items = from->items;
+  v->count = from->count;
+  from->items = NULL;
+  from->count = 0;
+#else
+  v->items = malloc(MAX_ITEMS * sizeof(Item));
+  if (v->items) {
+    memcpy(v->items, from->items, MAX_ITEMS * sizeof(Item));
+    v->count = from->count;
+  }
+#endif
 
   v->window = window_create();
   window_set_user_data(v->window, v);
   window_set_window_handlers(v->window, (WindowHandlers){
     .load = view_load,
     .appear = view_appear,
+    .disappear = view_disappear,
     .unload = view_unload,
   });
   window_stack_push(v->window, true);
@@ -1276,6 +1347,29 @@ static void minute_tick(struct tm *tick_time, TimeUnits units_changed) {
   }
 }
 
+// The list screen's MenuLayer. On Aplite it's destroyed while the screen is covered
+// (view_drop_list) and made again when it comes back.
+static void view_menu_create(View *v) {
+  Layer *root = window_get_root_layer(v->window);
+  GRect bounds = layer_get_bounds(root);
+  v->menu = menu_layer_create(GRect(0, TITLE_BAR_HEIGHT, bounds.size.w, bounds.size.h - TITLE_BAR_HEIGHT));
+  if (!v->menu) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Out of memory for menu");
+    return;
+  }
+  menu_layer_set_callbacks(v->menu, v, (MenuLayerCallbacks){
+    .get_num_rows = get_num_rows,
+    .get_cell_height = get_cell_height,
+    .draw_row = draw_row,
+    .select_click = on_select,
+    .select_long_click = on_select_long,
+  });
+  menu_layer_set_normal_colors(v->menu, GColorWhite, GColorBlack);
+  menu_layer_set_highlight_colors(v->menu, COLOR_HIGHLIGHT, GColorWhite);
+  menu_layer_set_click_config_onto_window(v->menu, v->window);
+  layer_add_child(root, menu_layer_get_layer(v->menu));
+}
+
 static void view_load(Window *window) {
   View *v = window_get_user_data(window);
   Layer *root = window_get_root_layer(window);
@@ -1294,19 +1388,7 @@ static void view_load(Window *window) {
     return;
   }
 
-  v->menu = menu_layer_create(GRect(0, TITLE_BAR_HEIGHT, bounds.size.w, bounds.size.h - TITLE_BAR_HEIGHT));
-  menu_layer_set_callbacks(v->menu, v, (MenuLayerCallbacks){
-    .get_num_rows = get_num_rows,
-    .get_cell_height = get_cell_height,
-    .draw_row = draw_row,
-    .select_click = on_select,
-    .select_long_click = on_select_long,
-  });
-  menu_layer_set_normal_colors(v->menu, GColorWhite, GColorBlack);
-  menu_layer_set_highlight_colors(v->menu, COLOR_HIGHLIGHT, GColorWhite);
-  menu_layer_set_click_config_onto_window(v->menu, window);
-  layer_add_child(root, menu_layer_get_layer(v->menu));
-
+  view_menu_create(v);
   view_request(v);
   if (v->request == REQ_DEPARTURES) {
     v->timer = app_timer_register(REFRESH_MS, refresh_timer, v);
@@ -1320,7 +1402,10 @@ static void main_items_build(View *v) {
     {REQ_FAV_ROUTES, "Fav Routes", "Your saved routes"},
     {REQ_FAV_STOPS, "Fav Stops", "Your saved stops"},
   };
-  memset(v->items, 0, sizeof(v->items));
+  if (!v->items) {
+    return;
+  }
+  memset(v->items, 0, MAX_ITEMS * sizeof(Item));
   int n = 0;
   for (unsigned i = 0; i < ARRAY_LENGTH(main_items); i++, n++) {
     snprintf(v->items[n].key, KEY_LEN, "%d", main_items[i].req);
@@ -1340,10 +1425,42 @@ static void main_items_build(View *v) {
 
 static void view_appear(Window *window) {
   View *v = window_get_user_data(window);
+  view_ensure_items(v);
+  if (!v->menu && !v->detail) {
+    view_menu_create(v);  // its list was dropped while covered
+  }
   if (v->request == REQ_NONE) {
     main_items_build(v);  // the alert row may have come or gone
+    if (v->menu && v->restore_row && v->restore_row < v->count) {
+      menu_layer_set_selected_index(v->menu, (MenuIndex){0, v->restore_row}, MenuRowAlignCenter, false);
+    }
+    v->restore_row = 0;
+  } else if (v->list_dropped) {
+    view_request(v);  // shows "Loading..." until the list is back
   }
+  v->list_dropped = false;
   view_reload(v);  // also refreshes "Buzz at" on departures
+}
+
+// Aplite: a covered screen gives its list back to the heap (see DROP_HIDDEN_LISTS).
+static void view_drop_list(View *v) {
+#if DROP_HIDDEN_LISTS
+  // No early return when items is already NULL: push_detail hands the list over, and the
+  // screen must still be marked so it fetches again when it comes back. Running twice is fine.
+  if (v->menu) {
+    v->restore_row = menu_layer_get_selected_index(v->menu).row;
+    menu_layer_destroy(v->menu);  // ~450 bytes; view_appear makes a new one
+    v->menu = NULL;
+  }
+  free(v->items);
+  v->items = NULL;
+  v->count = 0;
+  v->list_dropped = true;
+#endif
+}
+
+static void view_disappear(Window *window) {
+  view_drop_list(window_get_user_data(window));
 }
 
 static void view_unload(Window *window) {
@@ -1365,6 +1482,7 @@ static void view_unload(Window *window) {
   }
   layer_destroy(v->title_bar);
   window_destroy(window);
+  free(v->items);
   free(v);
 }
 
@@ -1378,9 +1496,12 @@ static View *push_view(int request, const char *header, const char *stop_id, con
   copy_str(v->header, TITLE_LEN, header);
   copy_str(v->stop_id, KEY_LEN, stop_id);
   copy_str(v->route, KEY_LEN, route);
-
-  if (request == REQ_NONE) {
-    main_items_build(v);
+  // The list itself is allocated in view_appear. Drop the covered screen's list now (after the
+  // copies above, which may point into it): a push in the middle of a transition, like a
+  // "Leave now!" screen opening as the alert editor closes, skips its disappear handler.
+  View *below = top_view();
+  if (below) {
+    view_drop_list(below);
   }
 
   v->window = window_create();
@@ -1388,6 +1509,7 @@ static View *push_view(int request, const char *header, const char *stop_id, con
   window_set_window_handlers(v->window, (WindowHandlers){
     .load = view_load,
     .appear = view_appear,
+    .disappear = view_disappear,
     .unload = view_unload,
   });
   window_stack_push(v->window, true);
@@ -1639,6 +1761,7 @@ static void alert_editor_open(View *from, const Item *it) {
 // ---------------------------------------------------------------------------
 int main(void) {
   app_message_register_inbox_received(inbox_received);
+  app_message_register_outbox_sent(outbox_sent);
   app_message_register_outbox_failed(outbox_failed);
   app_message_open(INBOX_SIZE, OUTBOX_SIZE);
 
@@ -1661,7 +1784,8 @@ int main(void) {
   app_touch_navigation_enable(true);
 #endif
 
-  push_view(REQ_NONE, "Metro Transit", "", "");
+  View *main_view = push_view(REQ_NONE, "Metro Transit", "", "");
+  s_main_window = main_view ? main_view->window : NULL;
   if (launch_reason() == APP_LAUNCH_WAKEUP) {
     alert_fire();  // launched by the leave alert's wakeup
   }

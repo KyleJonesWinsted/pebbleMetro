@@ -85,8 +85,14 @@ function send(msg) {
   });
 }
 
+// Smaller lists for Aplite watches; null (the defaults) everywhere else.
+function payloadLimits() {
+  var info = Pebble.getActiveWatchInfo && Pebble.getActiveWatchInfo();
+  return info && info.platform === 'aplite' ? T.APLITE_LIMITS : null;
+}
+
 function sendItems(seq, records) {
-  send({ Type: TYPE_ITEMS, Seq: seq, Payload: T.buildPayload(records) });
+  send({ Type: TYPE_ITEMS, Seq: seq, Payload: T.buildPayload(records, payloadLimits()) });
 }
 
 function sendError(seq, text) {

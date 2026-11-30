@@ -176,6 +176,13 @@ test('buildPayload', async (t) => {
     assert.equal(T.buildPayload(records).split('\n').length, T.MAX_ITEMS);
   });
 
+  await t.test('honors smaller Aplite limits', () => {
+    const many = Array.from({ length: 40 }, (_, i) => [String(i), 'x', 'y']);
+    assert.equal(T.buildPayload(many, T.APLITE_LIMITS).split('\n').length, T.APLITE_LIMITS.maxItems);
+    const long = Array.from({ length: 40 }, (_, i) => [String(i), 'Stop · ' + 'é'.repeat(80), 'x']);
+    assert.ok(bytes(T.buildPayload(long, T.APLITE_LIMITS)) <= T.APLITE_LIMITS.budget);
+  });
+
   await t.test('stays under the byte budget, counting multi-byte characters', () => {
     const records = Array.from({ length: T.MAX_ITEMS }, (_, i) => [String(i), 'Stop · ' + 'é'.repeat(80), 'x']);
     const out = T.buildPayload(records);
