@@ -25,6 +25,9 @@ See the [README](README.md) for setup and building. Before opening a pull reques
 - Try your change in the emulators. At least check `emery` (Pebble Time 2) and one round
   watch (`gabbro` or `chalk`), since round screens use their own layouts.
 - If you change a screen's layout, also check `diorite` (Pebble 2), which is black and white.
+- `aplite` (original Pebble) is black and white too, with much less memory and no palettized
+  or transparent bitmaps. It uses the opaque icons in `resources/images/aplite/` (made by
+  `tools/make_icons.py`) and draws them with `draw_icon()` in `src/c/main.c`.
 - Keep pull requests focused on one thing.
 
 A few things to know about the code:

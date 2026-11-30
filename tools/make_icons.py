@@ -144,6 +144,19 @@ def action_icons(size=18):
     save_sized(img, "action_check.png", size)
 
 
+def aplite_icons():
+    """Opaque copies of the glyph icons for Aplite (images/aplite/), which has no palettized or
+    transparent bitmaps: white glyph on black, 1-bit. The watch draws them as they are on black
+    (selected rows, action bars) or inverted on white.
+    """
+    out_dir = os.path.join(OUT, "aplite")
+    os.makedirs(out_dir, exist_ok=True)
+    for name in ("nearby.png", "routes.png", "stops.png", "bell.png", "live.png",
+                 "action_up.png", "action_check.png", "action_down.png", "action_bell.png"):
+        alpha = Image.open(os.path.join(OUT, name)).getchannel("A")
+        alpha.point(lambda p: 255 if p >= 128 else 0).convert("1").save(os.path.join(out_dir, name))
+
+
 def app_icon():
     """Launcher icon: a white bus front on a rounded blue tile, yellow headlights.
 
@@ -222,6 +235,7 @@ if __name__ == "__main__":
     live()
     bell()
     action_icons()
+    aplite_icons()
     app_icon()
     store_icons()
     print("Wrote icons to", OUT)

@@ -4,7 +4,7 @@
 Run with pebble-tool's Python (it has websocket-client):
     ~/.local/share/uv/tools/pebble-tool/bin/python tools/store_screenshots.py [platform ...]
 
-Default platforms: emery basalt diorite gabbro chalk. For each one it installs the app, puts the emulator in
+Default platforms: emery basalt diorite gabbro chalk aplite. For each one it installs the app, puts the emulator in
 downtown Minneapolis, loads sample favorites through the settings page's message bridge, walks
 the app and saves <platform>_<nn>-<screen>.png (the naming `pebble publish` expects).
 
@@ -113,7 +113,7 @@ def capture(platform):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for platform in sys.argv[1:] or ["emery", "basalt", "diorite", "gabbro", "chalk"]:
+    for platform in sys.argv[1:] or ["emery", "basalt", "diorite", "gabbro", "chalk", "aplite"]:
         capture(platform)
 
 

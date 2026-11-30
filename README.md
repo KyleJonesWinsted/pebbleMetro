@@ -5,12 +5,13 @@
 [![CI](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml/badge.svg)](https://github.com/drraccoony/pebbleMetro/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Pebble SDK 4.44](https://img.shields.io/badge/Pebble_SDK-4.44-orange.svg)
-![Platforms](https://img.shields.io/badge/platforms-emery_%7C_basalt_%7C_diorite_%7C_gabbro_%7C_chalk-lightgrey.svg)
+![Platforms](https://img.shields.io/badge/platforms-emery_%7C_basalt_%7C_diorite_%7C_gabbro_%7C_chalk_%7C_aplite-lightgrey.svg)
 
 A Pebble watchapp for Metro Transit in Minneapolis–St. Paul. It shows the stops near you and
 live departure times, and can buzz you when it's time to leave for your bus.
 
-Works on Pebble Time 2, Pebble Time, Pebble 2, Pebble Round 2 and Pebble Time Round.
+Works on Pebble Time 2, Pebble Time, Pebble 2, Pebble Round 2, Pebble Time Round and the original Pebble
+(Pebble Classic and Pebble Steel).
 
 This is an unofficial app. It isn't affiliated with or endorsed by Metro Transit.
 
@@ -23,6 +24,7 @@ This is an unofficial app. It isn't affiliated with or endorsed by Metro Transit
 - Leave alerts: set your walk time and the watch buzzes when it's time to go, even if the app
   is closed
 - Touch support on Pebble Time 2 and Pebble Round 2, plus layouts for round screens
+- On the original Pebble, lists show up to 10 rows to fit its smaller memory
 
 ## Installing
 
@@ -42,7 +44,7 @@ Then:
 
 ```sh
 pebble build
-pebble install --emulator emery             # or basalt, diorite, gabbro, chalk
+pebble install --emulator emery             # or basalt, diorite, gabbro, chalk, aplite
 pebble emu-set-location 44.9778 -93.2650    # downtown Minneapolis
 pebble emu-app-config                       # open the settings page
 pebble install --phone <PHONE_IP>           # install on a real watch

@@ -29,7 +29,13 @@ enum {
 };
 enum { TYPE_ITEMS = 1, TYPE_ERROR = 2, TYPE_READY = 3 };
 
+#if defined(PBL_PLATFORM_APLITE)
+// Aplite has 24 KB for code and heap together, and every open screen holds a full list. Longer
+// lists from the phone are cut to this many rows.
+#define MAX_ITEMS 10
+#else
 #define MAX_ITEMS 16
+#endif
 #define KEY_LEN 28
 #define ROUTE_LEN 12
 #define TRIP_LEN 16
@@ -99,6 +105,7 @@ typedef struct {
   bool detail_gone;            // a refresh no longer lists it: it has left
   Layer *canvas;
   ActionBarLayer *action_bar;
+  Layer *bar_icons;            // Aplite: draws the action bar's icons (see action_bar_icons)
   AppTimer *second_timer;      // redraws the countdown
 } View;
 
@@ -450,6 +457,7 @@ static void outbox_failed(DictionaryIterator *iter, AppMessageResult reason, voi
 // Drawing
 // ---------------------------------------------------------------------------
 
+#if !defined(PBL_PLATFORM_APLITE)
 // Paint every opaque palette entry of a 1-bit palettized icon with `color`.
 static void tint_icon(GBitmap *icon, GColor color) {
   if (!icon || gbitmap_get_format(icon) != GBitmapFormat1BitPalette) {
@@ -461,6 +469,25 @@ static void tint_icon(GBitmap *icon, GColor color) {
       palette[i] = color;
     }
   }
+}
+#endif
+
+// Draws a glyph icon in `color`.
+// Aplite has no palettized or transparent bitmaps, so its icons (resources/images/aplite/) are
+// opaque white-on-black and get copied as they are for white, or inverted for black. That fills
+// the whole icon box, so it must sit on a matching background: black for white icons (selected
+// rows, action bars), white for black ones.
+static void draw_icon(GContext *ctx, GBitmap *icon, GRect r, GColor color) {
+  if (!icon) {
+    return;
+  }
+#if defined(PBL_PLATFORM_APLITE)
+  graphics_context_set_compositing_mode(ctx, gcolor_equal(color, GColorWhite) ? GCompOpAssign : GCompOpAssignInverted);
+#else
+  tint_icon(icon, color);
+  graphics_context_set_compositing_mode(ctx, GCompOpSet);
+#endif
+  graphics_draw_bitmap_in_rect(ctx, icon, r);
 }
 
 static void draw_text(GContext *ctx, const char *text, const char *font_key, GRect r, GTextAlignment align) {
@@ -586,9 +613,7 @@ static void round_row(GContext *ctx, const Layer *cell, const Item *it, GBitmap 
   int16_t tw = text_width(it->title, font, b.size.w - 2 * ROUND_INSET - lead_w - gap);
   int16_t x = (b.size.w - lead_w - gap - tw) / 2;
   if (icon) {
-    tint_icon(icon, hl ? GColorWhite : GColorBlack);
-    graphics_context_set_compositing_mode(ctx, GCompOpSet);
-    graphics_draw_bitmap_in_rect(ctx, icon, GRect(x, 3, 25, 25));
+    draw_icon(ctx, icon, GRect(x, 3, 25, 25), hl ? GColorWhite : GColorBlack);
   } else if (badge) {
     draw_badge(ctx, GRect(x, 3, lead_w, BADGE_HEIGHT), it, hl);
   }
@@ -704,9 +729,7 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
       gx += min_w;
     }
     if (icon_w) {
-      tint_icon(s_live_icon, hl ? GColorWhite : COLOR_HIGHLIGHT);
-      graphics_context_set_compositing_mode(ctx, GCompOpSet);
-      graphics_draw_bitmap_in_rect(ctx, s_live_icon, GRect(gx + 4, 7, LIVE_ICON_SIZE, LIVE_ICON_SIZE));
+      draw_icon(ctx, s_live_icon, GRect(gx + 4, 7, LIVE_ICON_SIZE, LIVE_ICON_SIZE), hl ? GColorWhite : COLOR_HIGHLIGHT);
     }
     round_text_color(ctx, cell, !override);
     draw_text(ctx, override ? override : it->title, override ? FONT_KEY_GOTHIC_14_BOLD : FONT_KEY_GOTHIC_14,
@@ -734,10 +757,9 @@ static void draw_departure(GContext *ctx, const Layer *cell, const View *v, cons
 
   if (live && s_live_icon) {
     // Bottom-left of the time column, beside "min".
-    tint_icon(s_live_icon, hl ? GColorWhite : COLOR_HIGHLIGHT);
-    graphics_context_set_compositing_mode(ctx, GCompOpSet);
     int16_t icon_x = suffix ? b.size.w - PAD - 22 - LIVE_ICON_SIZE : b.size.w - PAD - LIVE_ICON_SIZE;
-    graphics_draw_bitmap_in_rect(ctx, s_live_icon, GRect(icon_x, icon_y, LIVE_ICON_SIZE, LIVE_ICON_SIZE));
+    draw_icon(ctx, s_live_icon, GRect(icon_x, icon_y, LIVE_ICON_SIZE, LIVE_ICON_SIZE),
+              hl ? GColorWhite : COLOR_HIGHLIGHT);
   }
 }
 
@@ -755,6 +777,19 @@ static void draw_two_lines(GContext *ctx, const Layer *cell, const Item *it) {
   graphics_context_set_text_color(ctx, hl ? GColorWhite : COLOR_SECONDARY);
   draw_text(ctx, it->subtitle, FONT_KEY_GOTHIC_18, GRect(PAD, 22, w, 22), GTextAlignmentLeft);
 }
+
+#if defined(PBL_PLATFORM_APLITE)
+// Main-menu row laid out like the stock one: icon, then title over subtitle.
+static void aplite_main_row(GContext *ctx, const Layer *cell, const Item *it, GBitmap *icon) {
+  GRect b = layer_get_bounds(cell);
+  bool hl = menu_cell_layer_is_highlighted(cell);
+  draw_icon(ctx, icon, GRect(PAD + 2, (b.size.h - 25) / 2, 25, 25), hl ? GColorWhite : GColorBlack);
+  const int16_t x = PAD + 2 + 25 + 8, w = b.size.w - x - PAD;
+  graphics_context_set_text_color(ctx, hl ? GColorWhite : GColorBlack);
+  draw_text(ctx, it->title, FONT_KEY_GOTHIC_24_BOLD, GRect(x, -3, w, 28), GTextAlignmentLeft);
+  draw_text(ctx, it->subtitle, FONT_KEY_GOTHIC_18, GRect(x, 22, w, 22), GTextAlignmentLeft);
+}
+#endif
 
 // Hairline under each unselected row.
 static void draw_separator(GContext *ctx, const Layer *cell) {
@@ -831,6 +866,8 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *dat
                     : s_main_icons[0];
 #if defined(PBL_ROUND)
       round_row(ctx, cell, it, icon, it->subtitle, false);  // stock round rows drop the icon
+#elif defined(PBL_PLATFORM_APLITE)
+      aplite_main_row(ctx, cell, it, icon);  // stock rows can't draw Aplite's opaque icons
 #else
       tint_icon(icon, menu_cell_layer_is_highlighted(cell) ? GColorWhite : GColorBlack);
       menu_cell_basic_draw(ctx, cell, it->title, it->subtitle, icon);
@@ -944,6 +981,7 @@ static GColor detail_accent(const Item *it) {
 #endif
 }
 
+#if !defined(PBL_PLATFORM_APLITE)
 static int32_t ring_angle(int secs) {
   if (secs < 0) secs = 0;
   if (secs > RING_SCALE_SECS) secs = RING_SCALE_SECS;
@@ -976,6 +1014,8 @@ static void draw_ring(GContext *ctx, GRect ring, const View *v, int secs, GColor
   }
 }
 
+#endif
+
 // Slim progress bar for screens too short for the ring.
 static void draw_bar(GContext *ctx, GRect bar, const View *v, int secs, GColor accent) {
   graphics_context_set_fill_color(ctx, PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite));
@@ -998,7 +1038,9 @@ static void detail_update(Layer *layer, GContext *ctx) {
   const Item *it = &v->detail_item;
   GRect b = layer_get_bounds(layer);
   const int16_t w = b.size.w;
+#if !defined(PBL_PLATFORM_APLITE)  // Aplite's screen is too short for the ring: no ring code
   const bool tall = b.size.h >= 190;  // room for the ring (Pebble Time 2)
+#endif
   time_t depart = 0;
   const char *trip;
   parse_departure_key(it->key, &depart, &trip);
@@ -1039,6 +1081,7 @@ static void detail_update(Layer *layer, GContext *ctx) {
                                                        GTextOverflowModeFill, GTextAlignmentCenter);
   GColor big_color = v->detail_gone ? COLOR_SECONDARY : GColorBlack;
 
+#if !defined(PBL_PLATFORM_APLITE)
   if (tall) {
     // Ring with the number and unit centered inside it.
     int16_t d = b.size.h - y - 48;  // leave room for the status lines below
@@ -1057,7 +1100,9 @@ static void detail_update(Layer *layer, GContext *ctx) {
                 GTextAlignmentCenter);
     }
     y += d + 4;
-  } else {
+  } else
+#endif
+  {
     // Number with the unit beside it, then a progress bar.
     int16_t unit_w = unit[0] ? graphics_text_layout_get_content_size(unit, unit_f, GRect(0, 0, w, 30),
                                                                      GTextOverflowModeFill, GTextAlignmentLeft).w + 4 : 0;
@@ -1093,9 +1138,7 @@ static void detail_update(Layer *layer, GContext *ctx) {
   int16_t lx = (w - line_w - icon_w) / 2;
   if (lx < 2) lx = 2;
   if (icon_w) {
-    tint_icon(s_live_icon, COLOR_HIGHLIGHT);
-    graphics_context_set_compositing_mode(ctx, GCompOpSet);
-    graphics_draw_bitmap_in_rect(ctx, s_live_icon, GRect(lx, y + 4, LIVE_ICON_SIZE, LIVE_ICON_SIZE));
+    draw_icon(ctx, s_live_icon, GRect(lx, y + 4, LIVE_ICON_SIZE, LIVE_ICON_SIZE), COLOR_HIGHLIGHT);
   }
   graphics_context_set_text_color(ctx, COLOR_SECONDARY);
   graphics_draw_text(ctx, line, line_f, GRect(lx + icon_w, y, w - lx - icon_w, 22),
@@ -1196,16 +1239,53 @@ static void detail_swipe(const Recognizer *recognizer, RecognizerEvent event) {
 }
 #endif
 
+#if defined(PBL_PLATFORM_APLITE)
+typedef struct {
+  GBitmap *icons[3];  // up, select, down
+} BarIcons;
+
+static void bar_icons_update(Layer *layer, GContext *ctx) {
+  BarIcons *d = layer_get_data(layer);
+  GRect b = layer_get_bounds(layer);
+  const int16_t centers[3] = {b.size.h / 6, b.size.h / 2, b.size.h - b.size.h / 6};
+  for (int i = 0; i < 3; i++) {
+    if (d->icons[i]) {
+      GSize s = gbitmap_get_bounds(d->icons[i]).size;
+      draw_icon(ctx, d->icons[i], GRect((b.size.w - s.w) / 2, centers[i] - s.h / 2, s.w, s.h), GColorWhite);
+    }
+  }
+}
+#endif
+
+// Adds `bar` to `window` with white up/select/down icons. On Aplite the bar can't draw the opaque
+// icons itself, so it stays empty and a layer over it draws them; that layer is returned for the
+// caller to destroy (NULL elsewhere). Call after the window's other layers are added.
+static Layer *action_bar_icons(ActionBarLayer *bar, Window *window, GBitmap *up, GBitmap *select, GBitmap *down) {
+  action_bar_layer_set_background_color(bar, COLOR_BAR);
+  action_bar_layer_add_to_window(bar, window);
+#if defined(PBL_PLATFORM_APLITE)
+  Layer *root = window_get_root_layer(window);
+  GRect b = layer_get_bounds(root);
+  Layer *layer = layer_create_with_data(GRect(b.size.w - ACTION_BAR_WIDTH, 0, ACTION_BAR_WIDTH, b.size.h),
+                                        sizeof(BarIcons));
+  *(BarIcons *)layer_get_data(layer) = (BarIcons){{up, select, down}};
+  layer_set_update_proc(layer, bar_icons_update);
+  layer_add_child(root, layer);
+  return layer;
+#else
+  tint_icon(up, GColorWhite);
+  tint_icon(select, GColorWhite);
+  tint_icon(down, GColorWhite);
+  action_bar_layer_set_icon(bar, BUTTON_ID_UP, up);
+  action_bar_layer_set_icon(bar, BUTTON_ID_SELECT, select);
+  action_bar_layer_set_icon(bar, BUTTON_ID_DOWN, down);
+  return NULL;
+#endif
+}
+
 static void detail_load(View *v, Layer *root, GRect bounds) {
   const int16_t w = bounds.size.w - ACTION_BAR_WIDTH;
   v->action_bar = action_bar_layer_create();
-  action_bar_layer_set_background_color(v->action_bar, COLOR_BAR);
-  tint_icon(s_action_up, GColorWhite);
-  tint_icon(s_action_bell, GColorWhite);
-  tint_icon(s_action_down, GColorWhite);
-  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_UP, s_action_up);
-  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_SELECT, s_action_bell);
-  action_bar_layer_set_icon(v->action_bar, BUTTON_ID_DOWN, s_action_down);
   action_bar_layer_set_click_config_provider(v->action_bar, detail_click_config);
 
 #if !defined(PBL_ROUND)
@@ -1215,7 +1295,7 @@ static void detail_load(View *v, Layer *root, GRect bounds) {
   *(View **)layer_get_data(v->canvas) = v;
   layer_set_update_proc(v->canvas, detail_update);
   layer_add_child(root, v->canvas);
-  action_bar_layer_add_to_window(v->action_bar, v->window);
+  v->bar_icons = action_bar_icons(v->action_bar, v->window, s_action_up, s_action_bell, s_action_down);
   v->second_timer = app_timer_register(1000, detail_second, v);
 
 #if defined(PBL_TOUCH)
@@ -1363,6 +1443,9 @@ static void view_unload(Window *window) {
   if (v->canvas) {
     layer_destroy(v->canvas);
   }
+  if (v->bar_icons) {
+    layer_destroy(v->bar_icons);
+  }
   layer_destroy(v->title_bar);
   window_destroy(window);
   free(v);
@@ -1402,6 +1485,7 @@ typedef struct {
   Window *window;
   Layer *canvas;
   ActionBarLayer *action_bar;
+  Layer *bar_icons;  // Aplite: draws the action bar's icons
   Item item;  // the departure row
   int32_t stop_id;
   char route[ROUTE_LEN];
@@ -1571,19 +1655,12 @@ static void editor_load(Window *window) {
   GRect b = layer_get_bounds(root);
 
   e->action_bar = action_bar_layer_create();
-  action_bar_layer_set_background_color(e->action_bar, COLOR_BAR);
-  tint_icon(s_action_up, GColorWhite);
-  tint_icon(s_action_check, GColorWhite);
-  tint_icon(s_action_down, GColorWhite);
-  action_bar_layer_set_icon(e->action_bar, BUTTON_ID_UP, s_action_up);
-  action_bar_layer_set_icon(e->action_bar, BUTTON_ID_SELECT, s_action_check);
-  action_bar_layer_set_icon(e->action_bar, BUTTON_ID_DOWN, s_action_down);
   action_bar_layer_set_click_config_provider(e->action_bar, editor_click_config);
 
   e->canvas = layer_create(GRect(0, 0, b.size.w - ACTION_BAR_WIDTH, b.size.h));
   layer_set_update_proc(e->canvas, editor_update);
   layer_add_child(root, e->canvas);
-  action_bar_layer_add_to_window(e->action_bar, window);
+  e->bar_icons = action_bar_icons(e->action_bar, window, s_action_up, s_action_check, s_action_down);
 
 #if defined(PBL_TOUCH)
   window_set_touch_bridge_disabled(window, true);
@@ -1596,6 +1673,9 @@ static void editor_load(Window *window) {
 static void editor_unload(Window *window) {
   action_bar_layer_destroy(s_editor->action_bar);
   layer_destroy(s_editor->canvas);
+  if (s_editor->bar_icons) {
+    layer_destroy(s_editor->bar_icons);
+  }
   window_destroy(window);
   free(s_editor);
   s_editor = NULL;
